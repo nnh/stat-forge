@@ -77,7 +77,7 @@ validation/
 │   └── test1_checks.R / test2_checks.R / test3_fa_checks.R
 │                                   # 特定のテスト専用のチェック処理(test1/test2/test3から呼ぶ)
 └── tests/
-    └── test1.R 〜 test6.R          # Webツール生成CSVを検証するテスト本体(これを実行する)
+    └── test1.R 〜 test7.R          # Webツール生成CSVを検証するテスト本体(これを実行する)
 
 scripts/
 ├── generate_dummy_data.js          # Web版生成の自動化(Playwright)
@@ -105,6 +105,7 @@ package.json                        # scripts/の依存パッケージ(Playwrigh
 - `validation/tests/test4.R`
 - `validation/tests/test5.R`
 - `validation/tests/test6.R`
+- `validation/tests/test7.R`
 
 ##### セットアップ
 
