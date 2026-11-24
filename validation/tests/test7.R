@@ -68,6 +68,38 @@ run_target_value_checks <- function(data, domain) {
   str_c(target, suffix) %>% walk(~ run_value_equals_checks_from_csv(data, domain, .x, fixed_value_checks_csv_path))
 }
 
+# AE(ae、繰り返しシートのためAESPIDはae1, ae2, ...)
+# AESER/AETOXGR/AEACN/AEREL/AEOUTが選択肢の範囲内であること。AETERM(MedDRA入力のためMedDRA階層の各変数も)・
+# AETOXGR・AESTDTC・AESER・AEACN・AEREL・AEOUT・AEENDTCは無条件で必須(presence)。
+# 重篤の理由(AESDTH/AESLIFE/AESHOSP/AESDISAB/AESCONG/AESMIE)はAESER=="Y"の行だけ必須
+# (validate_presence_if: field6=='Y')・選択肢(Y/N)の範囲内、AESER=="N"の行は空欄であること。
+# AESTDTCは今日以前、AEENDTCはAESTDTC以降・今日以前であること
+suffix <- "_1"
+target <- c("AETOXGR", "AESER", "AEACN", "AEREL", "AEOUT")
+label <- "AE(ae)"
+tmp_ae_1 <- ae %>% filter(str_detect(AESPID, "^ae\\d+$"))
+tmp_ae_1 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_ae_1 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("AE")
+tmp_ae_1 %>% check_required_vars(
+  c(
+    "AETERM", "AELLT", "AELLTCD", "AEDECOD", "AEPTCD", "AEHLT", "AEHLTCD", "AEHLGT", "AEHLGTCD",
+    "AEBODSYS", "AEBDSYCD", "AESOC", "AESOCCD",
+    "AETOXGR", "AESTDTC", "AESER", "AEACN", "AEREL", "AEOUT", "AEENDTC"
+  ),
+  domain_name = label
+)
+target <- c("AESDTH", "AESLIFE", "AESHOSP", "AESDISAB", "AESCONG", "AESMIE")
+tmp_ae_1_ser <- tmp_ae_1 %>% filter(AESER == "Y")
+tmp_ae_1_ser %>% check_required_vars(target, domain_name = label)
+tmp_ae_1_ser %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("AE")
+tmp_ae_1 %>% filter(AESER == "N") %>% check_blank_vars(target, domain_name = label)
+tmp_ae_1 %>% check_date_before_today("AESTDTC", domain_name = label)
+tmp_ae_1 %>% check_date_after_var_before_today("AEENDTC", "AESTDTC", domain_name = label)
+
 # CE(event_cardio)
 # CETERM/CEPRESPが固定値、CEOCCURが選択肢(Y/N)の範囲内であること。CEOCCURは無条件で必須(presence: {})。
 # CEDTCはCEOCCUR=="Y"の行だけ必須(validate_presence_if: field4=='Y')・今日以前であること
@@ -102,9 +134,10 @@ tmp_ce_2_occur %>% check_date_before_today("CEDTC", domain_name = label)
 
 # CM(prior_drug、繰り返しシートのためCMSPIDはprior_drug1, prior_drug2, ...)
 # CMCATが固定値、CMSCAT/CMDOSU/CMDOSFRQ/CMENRFが選択肢の範囲内であること
-# (CMENRFは任意のため空欄も許容)。
+# (CMDOSU/CMDOSFRQはCMSCAT=="OTHER"なら空欄、CMENRFは任意のため空欄も許容)。
 # CMTRT・CMSCAT・CMSTDTCは必須(presence / validate_presence_if: TRT.present?)、CMSTDTCは今日以前であること。
 # CMDOSTOT・CMDOSU・CMDOSFRQはCMSCAT!="OTHER"の行だけ必須(validate_presence_if: field22!='OTHER')、CMDOSTOTは数値であること。
+# CMSCAT=="OTHER"の行は、flip_flopsにより3項目が表示されないため空欄であること
 # CMENDTCはCMENRFが空欄の行だけ必須(validate_presence_if: TRT.present? && ENRF.blank?)・CMSTDTC以降・今日以前であること
 suffix <- "_1"
 target <- c("CMCAT", "CMSCAT", "CMDOSU", "CMDOSFRQ", "CMENRF")
@@ -118,9 +151,34 @@ tmp_cm_1 %>% check_required_vars(c("CMTRT", "CMSCAT", "CMSTDTC"), domain_name = 
 tmp_cm_1 %>% check_date_before_today("CMSTDTC", domain_name = label)
 tmp_cm_1_dose <- tmp_cm_1 %>% filter(CMSCAT != "OTHER")
 tmp_cm_1_dose %>% check_required_vars(c("CMDOSTOT", "CMDOSU", "CMDOSFRQ"), domain_name = label)
+tmp_cm_1 %>% filter(CMSCAT == "OTHER") %>% check_blank_vars(c("CMDOSTOT", "CMDOSU", "CMDOSFRQ"), domain_name = label)
 tmp_cm_1 %>% filter(CMDOSTOT != "") %>% check_numeric_range("CMDOSTOT", min_value = NA, max_value = NA, domain_name = label)
 tmp_cm_1 %>% filter(CMENRF == "") %>% check_required_vars("CMENDTC", domain_name = label)
 tmp_cm_1 %>% filter(CMENDTC != "") %>% check_date_after_var_before_today("CMENDTC", "CMSTDTC", domain_name = label)
+
+# CM(concomitant_drug、繰り返しシートのためCMSPIDはconcomitant_drug1, concomitant_drug2, ...)
+# CMCATが固定値、CMSCAT/CMDOSU/CMDOSFRQ/CMENRFが選択肢の範囲内であること
+# (CMDOSU/CMDOSFRQはCMSCAT=="OTHER"なら空欄、CMENRFは任意のため空欄も許容)。
+# CMTRT・CMSCAT・CMSTDTCは必須(presence / validate_presence_if: TRT.present?)、CMSTDTCは今日以前であること。
+# CMDOSTOT・CMDOSU・CMDOSFRQはCMSCAT!="OTHER"の行だけ必須(validate_presence_if: field21!='OTHER')、CMDOSTOTは数値であること。
+# CMSCAT=="OTHER"の行は、flip_flopsにより3項目が表示されないため空欄であること
+# CMENDTCはCMENRFが空欄の行だけ必須(validate_presence_if: TRT.present? && ENRF.blank?)・CMSTDTC以降・今日以前であること
+suffix <- "_2"
+target <- c("CMCAT", "CMSCAT", "CMDOSU", "CMDOSFRQ", "CMENRF")
+label <- "CM(concomitant_drug)"
+tmp_cm_2 <- cm %>% filter(str_detect(CMSPID, "^concomitant_drug\\d+$"))
+tmp_cm_2 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_cm_2 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("CM")
+tmp_cm_2 %>% check_required_vars(c("CMTRT", "CMSCAT", "CMSTDTC"), domain_name = label)
+tmp_cm_2 %>% check_date_before_today("CMSTDTC", domain_name = label)
+tmp_cm_2_dose <- tmp_cm_2 %>% filter(CMSCAT != "OTHER")
+tmp_cm_2_dose %>% check_required_vars(c("CMDOSTOT", "CMDOSU", "CMDOSFRQ"), domain_name = label)
+tmp_cm_2 %>% filter(CMSCAT == "OTHER") %>% check_blank_vars(c("CMDOSTOT", "CMDOSU", "CMDOSFRQ"), domain_name = label)
+tmp_cm_2 %>% filter(CMDOSTOT != "") %>% check_numeric_range("CMDOSTOT", min_value = NA, max_value = NA, domain_name = label)
+tmp_cm_2 %>% filter(CMENRF == "") %>% check_required_vars("CMENDTC", domain_name = label)
+tmp_cm_2 %>% filter(CMENDTC != "") %>% check_date_after_var_before_today("CMENDTC", "CMSTDTC", domain_name = label)
 
 # CV(lab_day_baseline)
 # CVTESTCDごとに、target_cv(suffix付き)が固定値と一致することを確認する。
@@ -1090,6 +1148,27 @@ mk %>% run_mk_lat_checks("lab_week_52", "RIGHT", "_5", 0, 999, fixed_value_check
 mk %>% run_mk_lat_checks("lab_week_52", "LEFT", "_6", 0, 999, fixed_value_checks_csv_path)
 mk %>% run_mk_lat_checks("lab_discon", "RIGHT", "_7", 0, 999, fixed_value_checks_csv_path)
 mk %>% run_mk_lat_checks("lab_discon", "LEFT", "_8", 0, 999, fixed_value_checks_csv_path)
+
+# PR(pr、繰り返しシートのためPRSPIDはpr1, pr2, ...)
+# PRTRT/PRPRESPが固定値、PROCCUR/PRSTRF/PRENRFが選択肢の範囲内であること(PRSTRF/PRENRFは任意のため空欄も許容)。
+# PROCCURは無条件で必須(presence: {})。
+# PRSTDTCはPROCCUR=="Y"かつPRSTRFが空欄の行だけ必須(validate_presence_if: field3=='Y' && STRF.blank?)・今日以前であること。
+# PRENDTCはPROCCUR=="Y"かつPRENRFが空欄の行だけ必須(validate_presence_if: field3=='Y' && ENRF.blank?)・今日以前、
+# PRSTDTCが入っている行ではPRSTDTC以降であること
+suffix <- "_1"
+target <- c("PRTRT", "PRPRESP", "PROCCUR", "PRSTRF", "PRENRF")
+label <- "PR(pr)"
+tmp_pr_1 <- pr %>% filter(str_detect(PRSPID, "^pr\\d+$"))
+tmp_pr_1 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_pr_1 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("PR")
+tmp_pr_1 %>% check_required_vars("PROCCUR", domain_name = label)
+tmp_pr_1 %>% filter(PROCCUR == "Y" & PRSTRF == "") %>% check_required_vars("PRSTDTC", domain_name = label)
+tmp_pr_1 %>% filter(PROCCUR == "Y" & PRENRF == "") %>% check_required_vars("PRENDTC", domain_name = label)
+tmp_pr_1 %>% filter(PRSTDTC != "") %>% check_date_before_today("PRSTDTC", domain_name = label)
+tmp_pr_1 %>% filter(PRENDTC != "") %>% check_date_before_today("PRENDTC", domain_name = label)
+tmp_pr_1 %>% filter(PRSTDTC != "" & PRENDTC != "") %>% check_date_after_var_before_today("PRENDTC", "PRSTDTC", domain_name = label)
 
 # RE(lab_day_baseline)
 # RETESTCD×REORRESUのブロックごとに、target_re(suffix付き)が固定値と一致することを確認する
