@@ -739,27 +739,33 @@ function populateGenericDummyFields(data, spec, fieldNumericBounds) {
 // 行わない点はAE/DM/DSと同じ)。populateGenericDummyFields()が先に走り、meddra型の列にも
 // 一旦"DUMMY"を入れてしまうため、既存列かどうかで絞り込まず無条件に上書きする
 // (R版のpopulate_meddra_fields()も列の存在有無を見ずに常に上書きしている)
+// 固定コード(default_value)は、その項目を定義したalias_name(シート)の行にだけ適用する。
+// 固定コードを適用した行は、コーディングブロックとMedDRA項目を連携させるため、meddraSampleの
+// 同じ行もそのコードの辞書の行に置き換える(呼び出し側がaddAeMeddraCodingBlock()に渡すmeddraSampleを直接書き換える)
 function populateGenericMeddraFields(data, spec, meddraData, meddraSample) {
   const meddraVars = [...new Set(spec.filter((r) => r.field_type === "meddra").map((r) => r.cdisc_variable))];
   meddraVars.forEach((varName) => {
-    const fixedCodes = [
-      ...new Set(
-        spec
-          .filter((r) => r.field_type === "meddra" && r.cdisc_variable === varName && /^[0-9]{8}$/.test(r.default_value || ""))
-          .map((r) => r.default_value)
-      ),
-    ];
-    if (fixedCodes.length === 1) {
-      const fixedRow = meddraData.find((r) => r.llt_code === fixedCodes[0]);
-      const lltName = fixedRow ? fixedRow.llt_name : undefined;
-      data.forEach((row) => {
-        row[varName] = lltName;
-      });
-    } else {
-      data.forEach((row, i) => {
+    const varSpec = spec.filter((r) => r.field_type === "meddra" && r.cdisc_variable === varName);
+    const fixedRowByAlias = new Map();
+    [...new Set(varSpec.map((r) => r.alias_name))].forEach((aliasName) => {
+      const fixedCodes = [
+        ...new Set(
+          varSpec.filter((r) => r.alias_name === aliasName && /^[0-9]{8}$/.test(r.default_value || "")).map((r) => r.default_value)
+        ),
+      ];
+      if (fixedCodes.length === 1) {
+        fixedRowByAlias.set(aliasName, meddraData.find((r) => r.llt_code === fixedCodes[0]));
+      }
+    });
+    data.forEach((row, i) => {
+      if (fixedRowByAlias.has(row.alias_name)) {
+        const fixedRow = fixedRowByAlias.get(row.alias_name);
+        row[varName] = fixedRow ? fixedRow.llt_name : undefined;
+        if (fixedRow) meddraSample[i] = fixedRow;
+      } else {
         row[varName] = meddraSample[i].llt_name;
-      });
-    }
+      }
+    });
   });
   return data;
 }
