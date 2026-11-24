@@ -68,6 +68,60 @@ run_target_value_checks <- function(data, domain) {
   str_c(target, suffix) %>% walk(~ run_value_equals_checks_from_csv(data, domain, .x, fixed_value_checks_csv_path))
 }
 
+# CE(event_cardio)
+# CETERM/CEPRESPが固定値、CEOCCURが選択肢(Y/N)の範囲内であること。CEOCCURは無条件で必須(presence: {})。
+# CEDTCはCEOCCUR=="Y"の行だけ必須(validate_presence_if: field4=='Y')・今日以前であること
+suffix <- "_1"
+target <- c("CETERM", "CEPRESP", "CEOCCUR")
+label <- "CE(event_cardio)"
+tmp_ce_1 <- ce %>% filter(CESPID == "event_cardio")
+tmp_ce_1 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_ce_1 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("CE")
+tmp_ce_1 %>% check_required_vars("CEOCCUR", domain_name = label)
+tmp_ce_1_occur <- tmp_ce_1 %>% filter(CEOCCUR == "Y")
+tmp_ce_1_occur %>% check_required_vars("CEDTC", domain_name = label)
+tmp_ce_1_occur %>% check_date_before_today("CEDTC", domain_name = label)
+
+# CE(event_artificial_resp)
+# CETERM/CEPRESPが固定値、CEOCCURが選択肢(Y/N)の範囲内であること。CEOCCURは無条件で必須(presence: {})。
+# CEDTCはCEOCCUR=="Y"の行だけ必須(validate_presence_if: field4=='Y')・今日以前であること
+suffix <- "_2"
+target <- c("CETERM", "CEPRESP", "CEOCCUR")
+label <- "CE(event_artificial_resp)"
+tmp_ce_2 <- ce %>% filter(CESPID == "event_artificial_resp")
+tmp_ce_2 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_ce_2 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("CE")
+tmp_ce_2 %>% check_required_vars("CEOCCUR", domain_name = label)
+tmp_ce_2_occur <- tmp_ce_2 %>% filter(CEOCCUR == "Y")
+tmp_ce_2_occur %>% check_required_vars("CEDTC", domain_name = label)
+tmp_ce_2_occur %>% check_date_before_today("CEDTC", domain_name = label)
+
+# CM(prior_drug、繰り返しシートのためCMSPIDはprior_drug1, prior_drug2, ...)
+# CMCATが固定値、CMSCAT/CMDOSU/CMDOSFRQ/CMENRFが選択肢の範囲内であること
+# (CMENRFは任意のため空欄も許容)。
+# CMTRT・CMSCAT・CMSTDTCは必須(presence / validate_presence_if: TRT.present?)、CMSTDTCは今日以前であること。
+# CMDOSTOT・CMDOSU・CMDOSFRQはCMSCAT!="OTHER"の行だけ必須(validate_presence_if: field22!='OTHER')、CMDOSTOTは数値であること。
+# CMENDTCはCMENRFが空欄の行だけ必須(validate_presence_if: TRT.present? && ENRF.blank?)・CMSTDTC以降・今日以前であること
+suffix <- "_1"
+target <- c("CMCAT", "CMSCAT", "CMDOSU", "CMDOSFRQ", "CMENRF")
+label <- "CM(prior_drug)"
+tmp_cm_1 <- cm %>% filter(str_detect(CMSPID, "^prior_drug\\d+$"))
+tmp_cm_1 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_cm_1 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("CM")
+tmp_cm_1 %>% check_required_vars(c("CMTRT", "CMSCAT", "CMSTDTC"), domain_name = label)
+tmp_cm_1 %>% check_date_before_today("CMSTDTC", domain_name = label)
+tmp_cm_1_dose <- tmp_cm_1 %>% filter(CMSCAT != "OTHER")
+tmp_cm_1_dose %>% check_required_vars(c("CMDOSTOT", "CMDOSU", "CMDOSFRQ"), domain_name = label)
+tmp_cm_1 %>% filter(CMDOSTOT != "") %>% check_numeric_range("CMDOSTOT", min_value = NA, max_value = NA, domain_name = label)
+tmp_cm_1 %>% filter(CMENRF == "") %>% check_required_vars("CMENDTC", domain_name = label)
+tmp_cm_1 %>% filter(CMENDTC != "") %>% check_date_after_var_before_today("CMENDTC", "CMSTDTC", domain_name = label)
+
 # CV(lab_day_baseline)
 # CVTESTCDごとに、target_cv(suffix付き)が固定値と一致することを確認する。
 # CVSTATがNOT DONEの行はCVORRESが空欄、それ以外の行はCVORRESが必須で、min_value〜max_valueの範囲内であること。
@@ -99,6 +153,39 @@ cv %>% run_cv_testcd_checks("lab_day_baseline", "TMFA", "_4", target_cv, 0, 999,
 cv %>% run_cv_testcd_checks("lab_day_baseline", "TMFDT", "_5", target_cv, 0, 9999, fixed_value_checks_csv_path)
 cv %>% run_cv_testcd_checks("lab_day_baseline", "TDIES", "_8", target_cv, 0, 999, fixed_value_checks_csv_path)
 cv %>% run_cv_testcd_checks("lab_day_baseline", "TDIEL", "_7", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_26", "IVS", "_17", target_cv, 0, 9999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_26", "PW", "_20", target_cv, 0, 9999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_26", "MNIDEVD", "_13", c(target_cv, "CVLOC"), 0, 199, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_26", "LVFS", "_12", target_cv, 0, 100, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_26", "LVEF", "_11", target_cv, 0, 100, fixed_value_checks_csv_path)
+cv %>% filter(CVSPID == "lab_week_26" & CVTESTCD == "LVEF" & CVORRES != "") %>% check_required_vars("CVMETHOD", domain_name = "CV(lab_week_26/LVEF)")
+cv %>% run_cv_testcd_checks("lab_week_26", "TMFE", "_14", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_26", "TMFA", "_15", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_26", "TMFDT", "_16", target_cv, 0, 9999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_26", "TDIES", "_18", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_26", "TDIEL", "_19", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_52", "IVS", "_21", target_cv, 0, 9999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_52", "PW", "_22", target_cv, 0, 9999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_52", "MNIDEVD", "_23", c(target_cv, "CVLOC"), 0, 199, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_52", "LVFS", "_24", target_cv, 0, 100, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_52", "LVEF", "_25", target_cv, 0, 100, fixed_value_checks_csv_path)
+cv %>% filter(CVSPID == "lab_week_52" & CVTESTCD == "LVEF" & CVORRES != "") %>% check_required_vars("CVMETHOD", domain_name = "CV(lab_week_52/LVEF)")
+cv %>% run_cv_testcd_checks("lab_week_52", "TMFE", "_26", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_52", "TMFA", "_27", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_52", "TMFDT", "_28", target_cv, 0, 9999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_52", "TDIES", "_29", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_week_52", "TDIEL", "_30", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_discon", "IVS", "_31", target_cv, 0, 9999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_discon", "PW", "_32", target_cv, 0, 9999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_discon", "MNIDEVD", "_33", c(target_cv, "CVLOC"), 0, 199, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_discon", "LVFS", "_34", target_cv, 0, 100, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_discon", "LVEF", "_35", target_cv, 0, 100, fixed_value_checks_csv_path)
+cv %>% filter(CVSPID == "lab_discon" & CVTESTCD == "LVEF" & CVORRES != "") %>% check_required_vars("CVMETHOD", domain_name = "CV(lab_discon/LVEF)")
+cv %>% run_cv_testcd_checks("lab_discon", "TMFE", "_36", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_discon", "TMFA", "_37", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_discon", "TMFDT", "_38", target_cv, 0, 9999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_discon", "TDIES", "_39", target_cv, 0, 999, fixed_value_checks_csv_path)
+cv %>% run_cv_testcd_checks("lab_discon", "TDIEL", "_40", target_cv, 0, 999, fixed_value_checks_csv_path)
 
 # DM
 c("RFICDTC", "BRTHDTC", "SEX", "RACE", "COUNTRY") %>% check_required_vars(dm, ., domain_name = "DM")
@@ -120,6 +207,98 @@ tmp_da_1 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
 tmp_da_1 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
 tmp_da_1 %>% check_date_before_today("DADTC", domain_name = label)
 
+# DA(treatment_week_4、DATESTCD=DISPAMT)
+# DAORRES・DADTCは無条件で必須(presence: {})。DAORRESは数値であること(範囲指定なし)、DADTCは今日以前であること
+suffix <- "_2"
+target <- c("DATESTCD", "DATEST", "VISITNUM", "DAORRESU")
+label <- "DA(treatment_week_4/DISPAMT)"
+tmp_da_2 <- da %>% filter(DASPID == "treatment_week_4" & DATESTCD == "DISPAMT")
+tmp_da_2 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_da_2 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DA")
+tmp_da_2 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
+tmp_da_2 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
+tmp_da_2 %>% check_date_before_today("DADTC", domain_name = label)
+
+# DA(treatment_week_4、DATESTCD=RETAMT)
+# DAORRES・DADTCは無条件で必須(presence: {})。DAORRESは数値であること(範囲指定なし)。
+# DADTC(返却日)は同じシートのDISPAMTのDADTC(処方日、field6)以降・今日以前であること
+suffix <- "_3"
+target <- c("DATESTCD", "DATEST", "VISITNUM", "DAORRESU")
+label <- "DA(treatment_week_4/RETAMT)"
+tmp_da_3 <- da %>% filter(DASPID == "treatment_week_4" & DATESTCD == "RETAMT")
+tmp_da_3 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_da_3 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DA")
+tmp_da_3 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
+tmp_da_3 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
+tmp_da_3 %>%
+  left_join(tmp_da_2 %>% select(USUBJID, DISPAMT_DADTC = DADTC), by = "USUBJID") %>%
+  check_date_after_var_before_today("DADTC", "DISPAMT_DADTC", domain_name = label)
+# DA(treatment_week_13、DATESTCD=DISPAMT)
+# DAORRES・DADTCは無条件で必須(presence: {})。DAORRESは数値であること(範囲指定なし)、DADTCは今日以前であること
+suffix <- "_4"
+target <- c("DATESTCD", "DATEST", "VISITNUM", "DAORRESU")
+label <- "DA(treatment_week_13/DISPAMT)"
+tmp_da_4 <- da %>% filter(DASPID == "treatment_week_13" & DATESTCD == "DISPAMT")
+tmp_da_4 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_da_4 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DA")
+tmp_da_4 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
+tmp_da_4 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
+tmp_da_4 %>% check_date_before_today("DADTC", domain_name = label)
+
+# DA(treatment_week_13、DATESTCD=RETAMT)
+# DAORRES・DADTCは無条件で必須(presence: {})。DAORRESは数値であること(範囲指定なし)。
+# DADTC(返却日)は同じシートのDISPAMTのDADTC(処方日、field6)以降・今日以前であること
+suffix <- "_5"
+target <- c("DATESTCD", "DATEST", "VISITNUM", "DAORRESU")
+label <- "DA(treatment_week_13/RETAMT)"
+tmp_da_5 <- da %>% filter(DASPID == "treatment_week_13" & DATESTCD == "RETAMT")
+tmp_da_5 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_da_5 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DA")
+tmp_da_5 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
+tmp_da_5 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
+tmp_da_5 %>%
+  left_join(tmp_da_4 %>% select(USUBJID, DISPAMT_DADTC = DADTC), by = "USUBJID") %>%
+  check_date_after_var_before_today("DADTC", "DISPAMT_DADTC", domain_name = label)
+
+# DA(treatment_week_26、DATESTCD=DISPAMT)
+# DAORRES・DADTCは無条件で必須(presence: {})。DAORRESは数値であること(範囲指定なし)、DADTCは今日以前であること
+suffix <- "_6"
+target <- c("DATESTCD", "DATEST", "VISITNUM", "DAORRESU")
+label <- "DA(treatment_week_26/DISPAMT)"
+tmp_da_6 <- da %>% filter(DASPID == "treatment_week_26" & DATESTCD == "DISPAMT")
+tmp_da_6 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_da_6 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DA")
+tmp_da_6 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
+tmp_da_6 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
+tmp_da_6 %>% check_date_before_today("DADTC", domain_name = label)
+
+# DA(treatment_week_26、DATESTCD=RETAMT)
+# DAORRES・DADTCは無条件で必須(presence: {})。DAORRESは数値であること(範囲指定なし)。
+# DADTC(返却日)は同じシートのDISPAMTのDADTC(処方日、field6)以降・今日以前であること
+suffix <- "_7"
+target <- c("DATESTCD", "DATEST", "VISITNUM", "DAORRESU")
+label <- "DA(treatment_week_26/RETAMT)"
+tmp_da_7 <- da %>% filter(DASPID == "treatment_week_26" & DATESTCD == "RETAMT")
+tmp_da_7 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_da_7 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DA")
+tmp_da_7 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
+tmp_da_7 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
+tmp_da_7 %>%
+  left_join(tmp_da_6 %>% select(USUBJID, DISPAMT_DADTC = DADTC), by = "USUBJID") %>%
+  check_date_after_var_before_today("DADTC", "DISPAMT_DADTC", domain_name = label)
+
 # EC(treatment_day_1)
 # ECDOSTOT・ECSTDTCは無条件で必須(presence: {})。ECDOSTOTは数値であること(範囲指定なし)。
 # ECSTDTCは同じシートのDADTC(処方日、field6)以降・今日以前であること
@@ -136,6 +315,129 @@ tmp_ec_1 %>% check_numeric_range("ECDOSTOT", min_value = NA, max_value = NA, dom
 tmp_ec_1 %>%
   left_join(da %>% filter(DASPID == "treatment_day_1") %>% select(USUBJID, DADTC), by = "USUBJID") %>%
   check_date_after_var_before_today("ECSTDTC", "DADTC", domain_name = label)
+
+# EC(ec、繰り返しシートのためECSPIDはec1, ec2, ...)
+# ECTRT/ECMOOD/ECDOSU/ECDOSFRM/ECROUTE/ECPRESPが固定値、ECOCCURが選択肢(Y/N)の範囲内であること。
+# ECOCCURは無条件で必須(presence: {})。ECSTDTC・ECENDTCはvalidate_presence_ifの条件が空のため無条件で必須とし、
+# ECSTDTCは今日以前、ECENDTCはECSTDTC以降・今日以前であること。
+# ECDOSTOTはECOCCUR=="Y"の行だけ必須(validate_presence_if: field13=='Y')・数値であること(範囲指定なし)
+suffix <- "_2"
+target <- c("ECTRT", "ECMOOD", "ECDOSU", "ECDOSFRM", "ECROUTE", "ECPRESP", "ECOCCUR")
+label <- "EC(ec)"
+tmp_ec_2 <- ec %>% filter(str_detect(ECSPID, "^ec\\d+$"))
+tmp_ec_2 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_ec_2 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("EC")
+tmp_ec_2 %>% check_required_vars(c("ECOCCUR", "ECSTDTC", "ECENDTC"), domain_name = label)
+tmp_ec_2 %>% check_date_before_today("ECSTDTC", domain_name = label)
+tmp_ec_2 %>% check_date_after_var_before_today("ECENDTC", "ECSTDTC", domain_name = label)
+tmp_ec_2_occur <- tmp_ec_2 %>% filter(ECOCCUR == "Y")
+tmp_ec_2_occur %>% check_required_vars("ECDOSTOT", domain_name = label)
+tmp_ec_2_occur %>% check_numeric_range("ECDOSTOT", min_value = NA, max_value = NA, domain_name = label)
+
+
+
+# DA(treatment_week_39、DATESTCD=DISPAMT)
+# DAORRES・DADTCは無条件で必須(presence: {})。DAORRESは数値であること(範囲指定なし)、DADTCは今日以前であること
+suffix <- "_8"
+target <- c("DATESTCD", "DATEST", "VISITNUM", "DAORRESU")
+label <- "DA(treatment_week_39/DISPAMT)"
+tmp_da_8 <- da %>% filter(DASPID == "treatment_week_39" & DATESTCD == "DISPAMT")
+tmp_da_8 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_da_8 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DA")
+tmp_da_8 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
+tmp_da_8 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
+tmp_da_8 %>% check_date_before_today("DADTC", domain_name = label)
+
+# DA(treatment_week_39、DATESTCD=RETAMT)
+# DAORRES・DADTCは無条件で必須(presence: {})。DAORRESは数値であること(範囲指定なし)。
+# DADTC(返却日)は同じシートのDISPAMTのDADTC(処方日、field6)以降・今日以前であること
+suffix <- "_9"
+target <- c("DATESTCD", "DATEST", "VISITNUM", "DAORRESU")
+label <- "DA(treatment_week_39/RETAMT)"
+tmp_da_9 <- da %>% filter(DASPID == "treatment_week_39" & DATESTCD == "RETAMT")
+tmp_da_9 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_da_9 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DA")
+tmp_da_9 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
+tmp_da_9 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
+tmp_da_9 %>%
+  left_join(tmp_da_8 %>% select(USUBJID, DISPAMT_DADTC = DADTC), by = "USUBJID") %>%
+  check_date_after_var_before_today("DADTC", "DISPAMT_DADTC", domain_name = label)
+
+# DA(treatment_week_52、DATESTCD=RETAMT)
+# このシートはRETAMTのみ(DISPAMTなし)。DAORRES・DADTCは無条件で必須(presence: {})。
+# DAORRESは数値であること(範囲指定なし)、DADTC(返却日)は今日以前であること
+suffix <- "_10"
+target <- c("DATESTCD", "DATEST", "VISITNUM", "DAORRESU")
+label <- "DA(treatment_week_52/RETAMT)"
+tmp_da_10 <- da %>% filter(DASPID == "treatment_week_52" & DATESTCD == "RETAMT")
+tmp_da_10 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_da_10 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DA")
+tmp_da_10 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
+tmp_da_10 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
+tmp_da_10 %>% check_date_before_today("DADTC", domain_name = label)
+
+# DA(treatment_discon、DATESTCD=RETAMT)
+# このシートはRETAMTのみ(DISPAMTなし)。DAORRES・DADTCは無条件で必須(presence: {})。
+# DAORRESは数値であること(範囲指定なし)、DADTC(返却日)は今日以前であること
+suffix <- "_11"
+target <- c("DATESTCD", "DATEST", "VISITNUM", "DAORRESU")
+label <- "DA(treatment_discon/RETAMT)"
+tmp_da_11 <- da %>% filter(DASPID == "treatment_discon" & DATESTCD == "RETAMT")
+tmp_da_11 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_da_11 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DA")
+tmp_da_11 %>% check_required_vars(c("DAORRES", "DADTC"), domain_name = label)
+tmp_da_11 %>% check_numeric_range("DAORRES", min_value = NA, max_value = NA, domain_name = label)
+tmp_da_11 %>% check_date_before_today("DADTC", domain_name = label)
+
+# DS(discon)
+# DSCAT/EPOCHが固定値、DSTERMが選択肢(is_usable)の範囲内であること。
+# DSTERM・DSSTDTCは無条件で必須(presence: {})、DSSTDTC(完了／中止日)は今日以前であること
+suffix <- "_1"
+target <- c("DSCAT", "EPOCH", "DSTERM")
+label <- "DS(discon)"
+tmp_ds_1 <- ds %>% filter(DSSPID == "discon")
+tmp_ds_1 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_ds_1 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DS")
+tmp_ds_1 %>% check_required_vars(c("DSTERM", "DSSTDTC"), domain_name = label)
+tmp_ds_1 %>% check_date_before_today("DSSTDTC", domain_name = label)
+
+# DS(allocation)
+# JSONにcdisc_sheet_configsが無い(割付シート)。DSCAT/DSTERMが固定値、EPOCHが空欄の固定値、DSSTDTCは常に空欄であること
+suffix <- "_2"
+target <- c("DSCAT", "DSTERM", "EPOCH")
+label <- "DS(allocation)"
+tmp_ds_2 <- ds %>% filter(DSSPID == "allocation")
+tmp_ds_2 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_ds_2 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DS")
+tmp_ds_2 %>% check_blank_vars("DSSTDTC", domain_name = label)
+
+# DS(withdrawal)
+# DSCATが固定値、DSTERM・EPOCHが選択肢(is_usable)の範囲内であること。
+# DSTERM・EPOCH・DSSTDTCは無条件で必須(presence: {})、DSSTDTC(完了／中止日)は今日以前であること
+suffix <- "_3"
+target <- c("DSCAT", "EPOCH", "DSTERM")
+label <- "DS(withdrawal)"
+tmp_ds_3 <- ds %>% filter(DSSPID == "withdrawal")
+tmp_ds_3 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_ds_3 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("DS")
+tmp_ds_3 %>% check_required_vars(c("DSTERM", "EPOCH", "DSSTDTC"), domain_name = label)
+tmp_ds_3 %>% check_date_before_today("DSSTDTC", domain_name = label)
 
 # EG(lab_day_baseline)
 # EGTESTCD×EGMETHODのブロックごとに、target_eg(suffix付き)が固定値と一致することを確認する
@@ -175,6 +477,39 @@ eg %>% run_eg_block_checks("lab_day_baseline", "VTARRC", "HOLTER CONTINUOUS ECG 
 target_eg_holter_categorical <- c(setdiff(target_eg_holter, "EGORRESU"), "EGORRES")
 eg %>% run_eg_block_checks("lab_day_baseline", "CSVTARRY", "HOLTER CONTINUOUS ECG RECORDING", "_10", target_eg_holter_categorical, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
 eg %>% run_eg_block_checks("lab_day_baseline", "AVCOND", "HOLTER CONTINUOUS ECG RECORDING", "_11", target_eg_holter_categorical, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+eg %>% run_eg_block_checks("lab_week_26", "EGHRMN", "", "_18", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_26", "PRINTNOS", "", "_19", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_26", "QRSINNOS", "", "_20", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_26", "QTCUNS", "", "_21", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_26", "EGHRMN", "HOLTER CONTINUOUS ECG RECORDING", "_12", target_eg_holter, 0, 400, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_26", "EGHRMAX", "HOLTER CONTINUOUS ECG RECORDING", "_13", target_eg_holter, 0, 500, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_26", "EGHRMIN", "HOLTER CONTINUOUS ECG RECORDING", "_14", target_eg_holter, 0, 300, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_26", "SPRARRC", "HOLTER CONTINUOUS ECG RECORDING", "_15", target_eg_holter, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_26", "VTARRC", "HOLTER CONTINUOUS ECG RECORDING", "_16", target_eg_holter, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_26", "CSVTARRY", "HOLTER CONTINUOUS ECG RECORDING", "_17", target_eg_holter_categorical, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+eg %>% run_eg_block_checks("lab_week_26", "AVCOND", "HOLTER CONTINUOUS ECG RECORDING", "_22", target_eg_holter_categorical, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+eg %>% run_eg_block_checks("lab_week_52", "EGHRMN", "", "_23", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_52", "PRINTNOS", "", "_24", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_52", "QRSINNOS", "", "_25", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_52", "QTCUNS", "", "_26", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_52", "EGHRMN", "HOLTER CONTINUOUS ECG RECORDING", "_27", target_eg_holter, 0, 400, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_52", "EGHRMAX", "HOLTER CONTINUOUS ECG RECORDING", "_28", target_eg_holter, 0, 500, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_52", "EGHRMIN", "HOLTER CONTINUOUS ECG RECORDING", "_29", target_eg_holter, 0, 300, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_52", "SPRARRC", "HOLTER CONTINUOUS ECG RECORDING", "_30", target_eg_holter, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_52", "VTARRC", "HOLTER CONTINUOUS ECG RECORDING", "_31", target_eg_holter, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_week_52", "CSVTARRY", "HOLTER CONTINUOUS ECG RECORDING", "_32", target_eg_holter_categorical, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+eg %>% run_eg_block_checks("lab_week_52", "AVCOND", "HOLTER CONTINUOUS ECG RECORDING", "_33", target_eg_holter_categorical, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+eg %>% run_eg_block_checks("lab_discon", "EGHRMN", "", "_34", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_discon", "PRINTNOS", "", "_35", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_discon", "QRSINNOS", "", "_36", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_discon", "QTCUNS", "", "_37", target_eg_no_method, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_discon", "EGHRMN", "HOLTER CONTINUOUS ECG RECORDING", "_38", target_eg_holter, 0, 400, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_discon", "EGHRMAX", "HOLTER CONTINUOUS ECG RECORDING", "_39", target_eg_holter, 0, 500, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_discon", "EGHRMIN", "HOLTER CONTINUOUS ECG RECORDING", "_40", target_eg_holter, 0, 300, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_discon", "SPRARRC", "HOLTER CONTINUOUS ECG RECORDING", "_41", target_eg_holter, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_discon", "VTARRC", "HOLTER CONTINUOUS ECG RECORDING", "_42", target_eg_holter, NA, NA, fixed_value_checks_csv_path)
+eg %>% run_eg_block_checks("lab_discon", "CSVTARRY", "HOLTER CONTINUOUS ECG RECORDING", "_43", target_eg_holter_categorical, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+eg %>% run_eg_block_checks("lab_discon", "AVCOND", "HOLTER CONTINUOUS ECG RECORDING", "_44", target_eg_holter_categorical, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
 
 # FT(lab_day_baseline)
 # FTTESTCD×FTSCATのブロックごとに、target_ft(suffix付き)が固定値と一致することを確認する。
@@ -254,7 +589,108 @@ ft %>% run_ft_block_checks("pul_2_baseline", "PUL0219", "", "_31", c("FTTEST", "
 ft %>% run_ft_block_checks("pul_2_baseline", "PUL0220", "", "_32", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
 ft %>% run_ft_block_checks("pul_2_baseline", "PUL0221", "", "_33", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
 ft %>% run_ft_block_checks("pul_2_baseline", "PUL0222", "", "_34", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
-
+ft %>% run_ft_block_checks("lab_week_26", "NHPT0101", "DOMINANT HAND", "_35", target_ft_time, TRUE, 0, 180, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_week_26", "NHPT0103", "DOMINANT HAND", "_36", target_ft_pegs, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_week_26", "NHPT0104", "DOMINANT HAND", "_37", target_ft_pegs, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_week_26", "NHPT0101", "NON-DOMINANT HAND", "_38", target_ft_time, TRUE, 0, 180, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_week_26", "NHPT0103", "NON-DOMINANT HAND", "_39", target_ft_pegs_rep, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_week_26", "NHPT0104", "NON-DOMINANT HAND", "_40", target_ft_pegs_rep, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0223", "", "_64", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0224", "", "_65", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRESU"), TRUE, NA, NA, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0225", "", "_66", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRESU"), TRUE, NA, NA, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0226", "", "_67", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0227", "", "_68", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL02A", "", "_63", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_pul_entry_checks("pul_2_week_26", "PUL0201", "_41", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_week_26", "PUL0202", "_42", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_week_26", "PUL0203", "_43", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_week_26", "PUL0204", "_44", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_week_26", "PUL0205", "_45", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_week_26", "PUL0206", "_46", fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0207", "", "_47", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0208", "", "_48", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0209", "", "_49", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0210", "", "_50", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0211", "", "_51", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0212", "", "_52", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0213", "", "_53", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0214", "", "_54", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0215", "", "_55", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0216", "", "_56", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0217", "", "_57", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0218", "", "_58", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0219", "", "_59", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0220", "", "_60", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0221", "", "_61", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_26", "PUL0222", "", "_62", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("lab_week_52", "NHPT0101", "DOMINANT HAND", "_69", target_ft_time, TRUE, 0, 180, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_week_52", "NHPT0103", "DOMINANT HAND", "_70", target_ft_pegs, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_week_52", "NHPT0104", "DOMINANT HAND", "_71", target_ft_pegs, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_week_52", "NHPT0101", "NON-DOMINANT HAND", "_72", target_ft_time, TRUE, 0, 180, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_week_52", "NHPT0103", "NON-DOMINANT HAND", "_73", target_ft_pegs_rep, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_week_52", "NHPT0104", "NON-DOMINANT HAND", "_74", target_ft_pegs_rep, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0223", "", "_75", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0224", "", "_76", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRESU"), TRUE, NA, NA, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0225", "", "_77", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRESU"), TRUE, NA, NA, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0226", "", "_78", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0227", "", "_79", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL02A", "", "_80", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_pul_entry_checks("pul_2_week_52", "PUL0201", "_81", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_week_52", "PUL0202", "_82", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_week_52", "PUL0203", "_83", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_week_52", "PUL0204", "_84", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_week_52", "PUL0205", "_85", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_week_52", "PUL0206", "_86", fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0207", "", "_87", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0208", "", "_88", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0209", "", "_89", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0210", "", "_90", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0211", "", "_91", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0212", "", "_92", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0213", "", "_93", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0214", "", "_94", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0215", "", "_95", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0216", "", "_96", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0217", "", "_97", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0218", "", "_98", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0219", "", "_99", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0220", "", "_100", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0221", "", "_101", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_week_52", "PUL0222", "", "_102", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("lab_discon", "NHPT0101", "DOMINANT HAND", "_103", target_ft_time, TRUE, 0, 180, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_discon", "NHPT0103", "DOMINANT HAND", "_104", target_ft_pegs, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_discon", "NHPT0104", "DOMINANT HAND", "_105", target_ft_pegs, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_discon", "NHPT0101", "NON-DOMINANT HAND", "_106", target_ft_time, TRUE, 0, 180, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_discon", "NHPT0103", "NON-DOMINANT HAND", "_107", target_ft_pegs_rep, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("lab_discon", "NHPT0104", "NON-DOMINANT HAND", "_108", target_ft_pegs_rep, FALSE, 1, 9, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0223", "", "_109", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0224", "", "_110", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRESU"), TRUE, NA, NA, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0225", "", "_111", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRESU"), TRUE, NA, NA, fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0226", "", "_112", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0227", "", "_113", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL02A", "", "_114", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_pul_entry_checks("pul_2_discon", "PUL0201", "_115", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_discon", "PUL0202", "_116", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_discon", "PUL0203", "_117", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_discon", "PUL0204", "_118", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_discon", "PUL0205", "_119", fixed_value_checks_csv_path)
+ft %>% run_ft_pul_entry_checks("pul_2_discon", "PUL0206", "_120", fixed_value_checks_csv_path)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0207", "", "_121", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0208", "", "_122", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0209", "", "_123", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0210", "", "_124", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0211", "", "_125", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0212", "", "_126", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0213", "", "_127", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0214", "", "_128", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0215", "", "_129", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0216", "", "_130", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0217", "", "_131", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0218", "", "_132", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0219", "", "_133", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0220", "", "_134", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0221", "", "_135", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
+ft %>% run_ft_block_checks("pul_2_discon", "PUL0222", "", "_136", c("FTTEST", "FTCAT", "VISITNUM", "FTSTAT", "FTBLFL", "FTORRES"), TRUE, NA, NA, fixed_value_checks_csv_path, orres_numeric = FALSE)
 
 # IE(eligibility)
 # IETESTCDごとに、IETEST/IECAT/IEORRES(suffix付き)が固定値と一致することを確認する。
@@ -357,10 +793,204 @@ lb %>% run_lb_testcd_checks("lab_day_baseline", "OH8DXG2", "_29", c(target_lb_nu
 target_lb_method <- c(setdiff(target_lb_numeric, "LBSPEC"), "LBMETHOD")
 lb %>% run_lb_testcd_checks("lab_day_baseline", "PO2", "_30", target_lb_method, 0, 999, fixed_value_checks_csv_path)
 lb %>% run_lb_testcd_checks("lab_day_baseline", "PCO2", "_31", target_lb_method, 0, 199, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "RBC", "_32", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "HGB", "_33", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "HCT", "_34", target_lb_numeric, 0, 100, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "WBC", "_35", target_lb_numeric, 1000, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "EOS", "_36", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "PLAT", "_37", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "AST", "_38", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "ALT", "_39", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "GGT", "_40", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "ALP", "_41", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "SODIUM", "_42", target_lb_numeric, 100, 199, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "K", "_43", target_lb_numeric, 0, 9, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "CL", "_44", target_lb_numeric, 50, 200, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "UREAN", "_45", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "CREAT", "_46", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "BNPPRONT", "_47", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "TROPONI", "_48", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "PROT", "_49", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "GLUC", "_50", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "OCCBLD", "_51", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "OH8DXG2", "_52", c(target_lb_numeric, "LBREASND"), 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "IGE", "_53", target_lb_numeric, 0, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "CRP", "_54", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_4", "CK", "_55", target_lb_numeric, 0, 200000, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "RBC", "_56", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "HGB", "_57", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "HCT", "_58", target_lb_numeric, 0, 100, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "WBC", "_59", target_lb_numeric, 1000, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "EOS", "_60", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "PLAT", "_61", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "AST", "_62", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "ALT", "_63", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "GGT", "_64", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "ALP", "_65", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "LDH", "_66", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "SODIUM", "_67", target_lb_numeric, 100, 199, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "K", "_68", target_lb_numeric, 0, 9, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "CL", "_69", target_lb_numeric, 50, 200, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "UREAN", "_70", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "CYURIAC", "_71", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "CREAT", "_72", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "BILI", "_73", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "BNPPRONT", "_74", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "TROPONI", "_75", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "ANP", "_76", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "CYSTATC", "_77", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "PROT", "_78", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "GLUC", "_79", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "OCCBLD", "_80", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "OH8DXG2", "_81", c(target_lb_numeric, "LBREASND"), 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "IGE", "_82", target_lb_numeric, 0, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "CRP", "_83", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_13", "CK", "_84", target_lb_numeric, 0, 200000, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "RBC", "_85", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "HGB", "_86", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "HCT", "_87", target_lb_numeric, 0, 100, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "WBC", "_88", target_lb_numeric, 1000, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "EOS", "_89", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "PLAT", "_90", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "AST", "_91", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "ALT", "_92", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "GGT", "_93", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "ALP", "_94", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "LDH", "_95", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "SODIUM", "_96", target_lb_numeric, 100, 199, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "K", "_97", target_lb_numeric, 0, 9, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "CL", "_98", target_lb_numeric, 50, 200, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "UREAN", "_99", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "CYURIAC", "_100", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "CREAT", "_101", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "BILI", "_102", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "BNPPRONT", "_103", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "TROPONI", "_104", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "ANP", "_105", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "CYSTATC", "_106", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "PROT", "_107", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "GLUC", "_108", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "OCCBLD", "_109", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "OH8DXG2", "_110", c(target_lb_numeric, "LBREASND"), 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "PO2", "_111", target_lb_method, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "IGE", "_112", target_lb_numeric, 0, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "CRP", "_113", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "CK", "_114", target_lb_numeric, 0, 200000, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_26", "PCO2", "_115", target_lb_method, 0, 199, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "RBC", "_116", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "HGB", "_117", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "HCT", "_118", target_lb_numeric, 0, 100, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "WBC", "_119", target_lb_numeric, 1000, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "EOS", "_120", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "PLAT", "_121", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "BNPPRONT", "_134", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "TROPONI", "_135", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "CK", "_144", target_lb_numeric, 0, 200000, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "AST", "_122", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "ALT", "_123", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "GGT", "_124", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "ALP", "_125", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "UREAN", "_130", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "CREAT", "_132", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "SODIUM", "_127", target_lb_numeric, 100, 199, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "K", "_128", target_lb_numeric, 0, 9, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "CL", "_129", target_lb_numeric, 50, 200, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "IGE", "_142", target_lb_numeric, 0, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "CRP", "_143", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "ANP", "_136", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "LDH", "_126", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "BILI", "_133", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "CYURIAC", "_131", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "CYSTATC", "_137", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "PROT", "_138", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "GLUC", "_139", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "OCCBLD", "_140", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_39", "OH8DXG2", "_141", c(target_lb_numeric, "LBREASND"), 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "RBC", "_145", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "HGB", "_146", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "HCT", "_147", target_lb_numeric, 0, 100, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "WBC", "_148", target_lb_numeric, 1000, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "EOS", "_149", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "PLAT", "_150", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "BNPPRONT", "_163", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "TROPONI", "_164", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "CK", "_174", target_lb_numeric, 0, 200000, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "AST", "_151", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "ALT", "_152", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "GGT", "_153", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "ALP", "_154", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "UREAN", "_159", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "CREAT", "_161", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "SODIUM", "_156", target_lb_numeric, 100, 199, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "K", "_157", target_lb_numeric, 0, 9, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "CL", "_158", target_lb_numeric, 50, 200, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "IGE", "_172", target_lb_numeric, 0, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "CRP", "_173", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "ANP", "_165", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "LDH", "_155", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "BILI", "_162", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "CYURIAC", "_160", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "CYSTATC", "_166", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "PROT", "_167", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "GLUC", "_168", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "OCCBLD", "_169", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "OH8DXG2", "_170", c(target_lb_numeric, "LBREASND"), 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "PO2", "_171", target_lb_method, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_week_52", "PCO2", "_175", target_lb_method, 0, 199, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "RBC", "_176", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "HGB", "_177", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "HCT", "_178", target_lb_numeric, 0, 100, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "WBC", "_179", target_lb_numeric, 1000, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "EOS", "_180", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "PLAT", "_181", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "BNPPRONT", "_182", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "TROPONI", "_183", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "CK", "_184", target_lb_numeric, 0, 200000, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "AST", "_185", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "ALT", "_186", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "GGT", "_187", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "ALP", "_188", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "UREAN", "_189", target_lb_numeric, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "CREAT", "_190", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "SODIUM", "_191", target_lb_numeric, 100, 199, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "K", "_192", target_lb_numeric, 0, 9, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "CL", "_193", target_lb_numeric, 50, 200, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "IGE", "_194", target_lb_numeric, 0, 99999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "CRP", "_195", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "ANP", "_196", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "LDH", "_197", target_lb_numeric, 0, 9999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "BILI", "_198", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "CYURIAC", "_199", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "CYSTATC", "_200", target_lb_numeric, 0, 99, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "PROT", "_201", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "GLUC", "_202", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "OCCBLD", "_203", target_lb_categorical, NA, NA, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "OH8DXG2", "_204", c(target_lb_numeric, "LBREASND"), 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "PO2", "_205", target_lb_method, 0, 999, fixed_value_checks_csv_path)
+lb %>% run_lb_testcd_checks("lab_discon", "PCO2", "_206", target_lb_method, 0, 199, fixed_value_checks_csv_path)
+
 # OH8DXG2のLBREASNDはLBSTATが入っている行だけ必須(validate_presence_if: STAT.present?)
 lb %>%
   filter(LBSPID == "lab_day_baseline" & LBTESTCD == "OH8DXG2" & LBSTAT != "") %>%
   check_required_vars("LBREASND", domain_name = "LB(lab_day_baseline/OH8DXG2)")
+lb %>%
+  filter(LBSPID == "lab_week_4" & LBTESTCD == "OH8DXG2" & LBSTAT != "") %>%
+  check_required_vars("LBREASND", domain_name = "LB(lab_week_4/OH8DXG2)")
+lb %>%
+  filter(LBSPID == "lab_week_13" & LBTESTCD == "OH8DXG2" & LBSTAT != "") %>%
+  check_required_vars("LBREASND", domain_name = "LB(lab_week_13/OH8DXG2)")
+lb %>%
+  filter(LBSPID == "lab_week_26" & LBTESTCD == "OH8DXG2" & LBSTAT != "") %>%
+  check_required_vars("LBREASND", domain_name = "LB(lab_week_26/OH8DXG2)")
+lb %>%
+  filter(LBSPID == "lab_week_39" & LBTESTCD == "OH8DXG2" & LBSTAT != "") %>%
+  check_required_vars("LBREASND", domain_name = "LB(lab_week_39/OH8DXG2)")
+lb %>%
+  filter(LBSPID == "lab_week_52" & LBTESTCD == "OH8DXG2" & LBSTAT != "") %>%
+  check_required_vars("LBREASND", domain_name = "LB(lab_week_52/OH8DXG2)")
+lb %>%
+  filter(LBSPID == "lab_discon" & LBTESTCD == "OH8DXG2" & LBSTAT != "") %>%
+  check_required_vars("LBREASND", domain_name = "LB(lab_discon/OH8DXG2)")
 # PO2のLBMETHODはLBORRESが入っている行だけ必須(validate_presence_if: ORRES.present?)
 lb %>%
   filter(LBSPID == "lab_day_baseline" & LBTESTCD == "PO2" & LBORRES != "") %>%
@@ -369,6 +999,24 @@ lb %>%
 lb %>%
   filter(LBSPID == "lab_day_baseline" & LBTESTCD == "PCO2" & LBORRES != "") %>%
   check_required_vars("LBMETHOD", domain_name = "LB(lab_day_baseline/PCO2)")
+lb %>%
+  filter(LBSPID == "lab_week_26" & LBTESTCD == "PO2" & LBORRES != "") %>%
+  check_required_vars("LBMETHOD", domain_name = "LB(lab_week_26/PO2)")
+lb %>%
+  filter(LBSPID == "lab_week_26" & LBTESTCD == "PCO2" & LBORRES != "") %>%
+  check_required_vars("LBMETHOD", domain_name = "LB(lab_week_26/PCO2)")
+lb %>%
+  filter(LBSPID == "lab_week_52" & LBTESTCD == "PO2" & LBORRES != "") %>%
+  check_required_vars("LBMETHOD", domain_name = "LB(lab_week_52/PO2)")
+lb %>%
+  filter(LBSPID == "lab_week_52" & LBTESTCD == "PCO2" & LBORRES != "") %>%
+  check_required_vars("LBMETHOD", domain_name = "LB(lab_week_52/PCO2)")
+lb %>%
+  filter(LBSPID == "lab_discon" & LBTESTCD == "PO2" & LBORRES != "") %>%
+  check_required_vars("LBMETHOD", domain_name = "LB(lab_discon/PO2)")
+lb %>%
+  filter(LBSPID == "lab_discon" & LBTESTCD == "PCO2" & LBORRES != "") %>%
+  check_required_vars("LBMETHOD", domain_name = "LB(lab_discon/PCO2)")
 
 # MH(premary_disease)
 suffix <- "_1"
@@ -392,6 +1040,28 @@ tmp_mh_1 %>%
 tmp_mh_1 %>% check_required_vars("MHSTDTC", domain_name = label)
 tmp_mh_1 %>% check_date_before_today("MHSTDTC", domain_name = label)
 
+# MH(mh、繰り返しシートのためMHSPIDはmh1, mh2, ...)
+# MHCAT/MHENTPTが固定値、MHENRTPTが選択肢(BEFORE/ONGOING)の範囲内であること。
+# MHTERM・MHENRTPTは無条件で必須(presence)。MHTERMはMedDRA入力のため、MedDRA階層の各変数も必須。
+# MHPRESP/MHEVDTYP/MHSTDTCはこのシートのcdisc_sheet_configsに無いため常に空欄であること
+suffix <- "_2"
+target <- c("MHCAT", "MHENTPT", "MHENRTPT")
+label <- "MH(mh)"
+tmp_mh_2 <- mh %>% filter(str_detect(MHSPID, "^mh\\d+$"))
+tmp_mh_2 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_mh_2 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("MH")
+tmp_mh_2 %>% check_required_vars(
+  c(
+    "MHTERM", "MHENRTPT",
+    "MHLLT", "MHLLTCD", "MHDECOD", "MHPTCD", "MHHLT", "MHHLTCD", "MHHLGT", "MHHLGTCD",
+    "MHBODSYS", "MHBDSYCD", "MHSOC", "MHSOCCD"
+  ),
+  domain_name = label
+)
+tmp_mh_2 %>% check_blank_vars(c("MHPRESP", "MHEVDTYP", "MHSTDTC"), domain_name = label)
+
 # MK(lab_day_baseline、MKTESTCD=GRIPSTR)
 # MKLAT(左右)のブロックごとに、MKTESTCD/MKTEST/MKLOC/VISITNUM/MKORRESU/MKSTAT/MKBLFL(suffix付き)が固定値と一致することを確認する。
 # MKSTATがNOT DONEの行はMKORRESが空欄、それ以外の行はMKORRESが必須で、min_value〜max_valueの範囲内であること。
@@ -414,6 +1084,12 @@ run_mk_lat_checks <- function(mk, mkspid, mklat, suffix, min_value, max_value, f
 
 mk %>% run_mk_lat_checks("lab_day_baseline", "RIGHT", "_1", 0, 999, fixed_value_checks_csv_path)
 mk %>% run_mk_lat_checks("lab_day_baseline", "LEFT", "_2", 0, 999, fixed_value_checks_csv_path)
+mk %>% run_mk_lat_checks("lab_week_26", "RIGHT", "_3", 0, 999, fixed_value_checks_csv_path)
+mk %>% run_mk_lat_checks("lab_week_26", "LEFT", "_4", 0, 999, fixed_value_checks_csv_path)
+mk %>% run_mk_lat_checks("lab_week_52", "RIGHT", "_5", 0, 999, fixed_value_checks_csv_path)
+mk %>% run_mk_lat_checks("lab_week_52", "LEFT", "_6", 0, 999, fixed_value_checks_csv_path)
+mk %>% run_mk_lat_checks("lab_discon", "RIGHT", "_7", 0, 999, fixed_value_checks_csv_path)
+mk %>% run_mk_lat_checks("lab_discon", "LEFT", "_8", 0, 999, fixed_value_checks_csv_path)
 
 # RE(lab_day_baseline)
 # RETESTCD×REORRESUのブロックごとに、target_re(suffix付き)が固定値と一致することを確認する
@@ -444,6 +1120,27 @@ re %>% run_re_block_checks("lab_day_baseline", "PEFPP", "%", "_1", target_re, 0,
 re %>% run_re_block_checks("lab_day_baseline", "AHI", "", "_7", setdiff(target_re, c("REORRESU", "RESTAT", "REMETHOD")), 0, 99, fixed_value_checks_csv_path)
 re %>% run_re_block_checks("lab_day_baseline", "ODI", "%", "_6", setdiff(target_re, "RESTAT"), 0, 100, fixed_value_checks_csv_path)
 re %>% run_re_block_checks("lab_day_baseline", "MAOS", "%", "_2", target_re, 0, 100, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_26", "FVC", "mL", "_13", target_re, 0, 9999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_26", "FVCPP", "%", "_8", target_re, 0, 999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_26", "PEFPP", "L/min", "_14", target_re, 0, 9999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_26", "PEFPP", "%", "_9", target_re, 0, 999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_26", "AHI", "", "_10", setdiff(target_re, "REORRESU"), 0, 99, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_26", "ODI", "%", "_11", target_re, 0, 100, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_26", "MAOS", "%", "_12", target_re, 0, 100, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_52", "FVC", "mL", "_15", target_re, 0, 9999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_52", "FVCPP", "%", "_16", target_re, 0, 999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_52", "PEFPP", "L/min", "_17", target_re, 0, 9999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_52", "PEFPP", "%", "_18", target_re, 0, 999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_52", "AHI", "", "_19", setdiff(target_re, "REORRESU"), 0, 99, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_52", "ODI", "%", "_20", target_re, 0, 100, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_week_52", "MAOS", "%", "_21", target_re, 0, 100, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_discon", "FVC", "mL", "_22", target_re, 0, 9999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_discon", "FVCPP", "%", "_23", target_re, 0, 999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_discon", "PEFPP", "L/min", "_24", target_re, 0, 9999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_discon", "PEFPP", "%", "_25", target_re, 0, 999, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_discon", "AHI", "", "_26", setdiff(target_re, "REORRESU"), 0, 99, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_discon", "ODI", "%", "_27", target_re, 0, 100, fixed_value_checks_csv_path)
+re %>% run_re_block_checks("lab_discon", "MAOS", "%", "_28", target_re, 0, 100, fixed_value_checks_csv_path)
 
 # RS(lab_day_baseline、RSTESTCD=ADL)
 # RSSTATがNOT DONEの行はRSORRESが空欄、それ以外の行はRSORRESが必須。
@@ -465,6 +1162,48 @@ tmp_rs_1_orres %>%
   run_target_value_checks("RS")
 tmp_rs_1_orres %>% check_required_vars("RSDTC", domain_name = label)
 tmp_rs_1_orres %>% check_date_before_today("RSDTC", domain_name = label)
+
+# RS(lab_week_52、RSTESTCD=ADL)
+# RSSTATがNOT DONEの行はRSORRESが空欄、それ以外の行はRSORRESが必須。
+# RSDTCはRSORRESが入っている行だけ必須(validate_presence_if: ORRES.present?)・今日以前であること
+suffix <- "_2"
+target <- c("RSTESTCD", "RSTEST", "VISITNUM", "RSSTAT", "RSBLFL")
+label <- "RS(lab_week_52/ADL)"
+tmp_rs_2 <- rs %>% filter(RSSPID == "lab_week_52")
+tmp_rs_2 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_rs_2 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("RS")
+tmp_rs_2 %>% filter(RSSTAT == "NOT DONE") %>% check_blank_vars("RSORRES", domain_name = label)
+tmp_rs_2 %>% filter(RSSTAT != "NOT DONE") %>% check_required_vars("RSORRES", domain_name = label)
+target <- "RSORRES"
+tmp_rs_2_orres <- tmp_rs_2 %>% filter(RSORRES != "")
+tmp_rs_2_orres %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("RS")
+tmp_rs_2_orres %>% check_required_vars("RSDTC", domain_name = label)
+tmp_rs_2_orres %>% check_date_before_today("RSDTC", domain_name = label)
+
+# RS(lab_discon、RSTESTCD=ADL)
+# RSSTATがNOT DONEの行はRSORRESが空欄、それ以外の行はRSORRESが必須。
+# RSDTCはRSORRESが入っている行だけ必須(validate_presence_if: ORRES.present?)・今日以前であること
+suffix <- "_3"
+target <- c("RSTESTCD", "RSTEST", "VISITNUM", "RSSTAT", "RSBLFL")
+label <- "RS(lab_discon/ADL)"
+tmp_rs_3 <- rs %>% filter(RSSPID == "lab_discon")
+tmp_rs_3 %>% check_not_empty("レコード有無チェック", domain_name = label)
+tmp_rs_3 %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("RS")
+tmp_rs_3 %>% filter(RSSTAT == "NOT DONE") %>% check_blank_vars("RSORRES", domain_name = label)
+tmp_rs_3 %>% filter(RSSTAT != "NOT DONE") %>% check_required_vars("RSORRES", domain_name = label)
+target <- "RSORRES"
+tmp_rs_3_orres <- tmp_rs_3 %>% filter(RSORRES != "")
+tmp_rs_3_orres %>%
+  rename_with(~ str_c(.x, suffix), all_of(target)) %>%
+  run_target_value_checks("RS")
+tmp_rs_3_orres %>% check_required_vars("RSDTC", domain_name = label)
+tmp_rs_3_orres %>% check_date_before_today("RSDTC", domain_name = label)
 
 # SC(lab_day_baseline、SCTESTCD=HANDDOM)
 # SCSTATがNOT DONEの行はSCORRESが空欄、それ以外の行はSCORRESが必須。
@@ -530,4 +1269,38 @@ vs %>% run_vs_testcd_checks("lab_day_baseline", "SYSBP", "_3", 0, 300, fixed_val
 vs %>% run_vs_testcd_checks("lab_day_baseline", "DIABP", "_4", 0, 200, fixed_value_checks_csv_path)
 vs %>% run_vs_testcd_checks("lab_day_baseline", "TEMP", "_5", 20, 45, fixed_value_checks_csv_path)
 vs %>% run_vs_testcd_checks("lab_day_baseline", "PULSE", "_6", 0, 400, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_4", "HEIGHT", "_7", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_4", "WEIGHT", "_8", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_4", "SYSBP", "_9", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_4", "DIABP", "_10", 0, 200, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_4", "TEMP", "_11", 20, 45, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_4", "PULSE", "_12", 0, 400, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_13", "SYSBP", "_13", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_13", "DIABP", "_14", 0, 200, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_13", "TEMP", "_15", 20, 45, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_13", "PULSE", "_16", 0, 400, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_13", "HEIGHT", "_17", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_13", "WEIGHT", "_18", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_26", "SYSBP", "_19", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_26", "DIABP", "_20", 0, 200, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_26", "TEMP", "_21", 20, 45, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_26", "PULSE", "_22", 0, 400, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_26", "HEIGHT", "_23", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_26", "WEIGHT", "_24", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_39", "HEIGHT", "_29", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_39", "WEIGHT", "_30", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_39", "SYSBP", "_25", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_39", "DIABP", "_26", 0, 200, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_39", "TEMP", "_27", 20, 45, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_39", "PULSE", "_28", 0, 400, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_52", "HEIGHT", "_35", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_52", "WEIGHT", "_36", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_52", "SYSBP", "_31", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_52", "DIABP", "_32", 0, 200, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_52", "TEMP", "_33", 20, 45, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_week_52", "PULSE", "_34", 0, 400, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_discon", "SYSBP", "_37", 0, 300, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_discon", "DIABP", "_38", 0, 200, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_discon", "TEMP", "_39", 20, 45, fixed_value_checks_csv_path)
+vs %>% run_vs_testcd_checks("lab_discon", "PULSE", "_40", 0, 400, fixed_value_checks_csv_path)
 
