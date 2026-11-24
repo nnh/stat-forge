@@ -257,7 +257,8 @@ function handleFile(file) {
       const dfCdisc = buildDfCdisc(edcSpec);
       const validatorTable = buildValidatorTable(edcSpec.sheets);
       const fieldReferenceTable = buildFieldReferenceTable(edcSpec.sheets);
-      const constraints = buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable);
+      const flipFlopTable = buildFlipFlopTable(edcSpec.sheets);
+      const constraints = buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable, flipFlopTable);
       presenceConditions = constraints.presenceConditions;
       ageBounds = constraints.ageBounds;
       requiredVars = constraints.requiredVars;

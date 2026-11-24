@@ -60,7 +60,8 @@ function generateAndWriteCsvs(edcSpec, seedValue, outDir) {
   const dfCdisc = buildDfCdisc(edcSpec);
   const validatorTable = buildValidatorTable(edcSpec.sheets);
   const fieldReferenceTable = buildFieldReferenceTable(edcSpec.sheets);
-  const constraints = buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable);
+  const flipFlopTable = buildFlipFlopTable(edcSpec.sheets);
+  const constraints = buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable, flipFlopTable);
   const { presenceConditions, ageBounds, requiredVarInstances, numericBounds, fieldNumericBounds, fieldRefBounds, dateRefBounds } = constraints;
   attachIsRequired(cdiscVariableValues, requiredVarInstances);
 

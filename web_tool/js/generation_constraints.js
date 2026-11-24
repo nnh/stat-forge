@@ -420,6 +420,25 @@ function buildFieldReferenceTable(sheets) {
   return rows;
 }
 
+// field_items内のflip_flops(選択肢フィールドで選ばれた値に応じて、他のフィールドの表示を切り替える設定。
+// codesのいずれかが選ばれたときだけfieldsが表示される)を、(alias_name, field_name, codes, fields)の配列にする
+function buildFlipFlopTable(sheets) {
+  const rows = [];
+  (sheets || []).forEach((sheet) => {
+    (sheet.field_items || []).forEach((item) => {
+      (item.flip_flops || []).forEach((ff) => {
+        rows.push({
+          alias_name: sheet.alias_name,
+          field_name: item.name,
+          codes: ff.codes || [],
+          fields: ff.fields || [],
+        });
+      });
+    });
+  });
+  return rows;
+}
+
 // --- 生成制約テーブル ---
 
 // dfCdisc((alias_name, field, cdisc_variable, label, prefix, field_type)を含む行の配列。
@@ -772,6 +791,38 @@ function buildFieldReferenceCopyConditions(fieldReferenceTable, fieldLookup) {
   return rows;
 }
 
+// flip_flopsから、condition_type="equals"のpresence_conditions行を作る(fieldsの各フィールドは、
+// flip_flopsを持つフィールドの値がcodesのいずれかに一致する行だけ値を持ち、それ以外はnullになる)。
+// flip_flopsを持つフィールド自身がCDISC変数に対応付けられていない場合は、その値が生成されず
+// 条件判定に使えないため対象外とする
+function buildFlipFlopPresenceConditions(flipFlopTable, fieldLookup) {
+  const rows = [];
+  flipFlopTable.forEach((ff) => {
+    const refMatches = lookupField(fieldLookup, ff.alias_name, ff.field_name);
+    ff.fields.forEach((targetField) => {
+      const ownMatches = lookupField(fieldLookup, ff.alias_name, targetField);
+      ownMatches.forEach((own) => {
+        refMatches.forEach((ref) => {
+          if (own.cdisc_variable == null || ref.cdisc_variable == null) return;
+          ff.codes.forEach((code) => {
+            rows.push({
+              cdisc_variable: own.cdisc_variable,
+              label: own.label,
+              alias_name: ff.alias_name,
+              ref_cdisc_variable: ref.cdisc_variable,
+              ref_alias_name: ff.alias_name,
+              ref_label: ref.label != null ? ref.label : null,
+              expected_value: code,
+              condition_type: "equals",
+            });
+          });
+        });
+      });
+    });
+  });
+  return rows;
+}
+
 // validator_type=="presence"を持つ(alias_name, label, cdisc_variable)の一覧を抽出する。
 // 同じcdisc_variable名が複数のalias_name/labelに定義されている場合(例: MHTERMが"主診断"(必須)と
 // "再発診断"(非必須、複数label)の両方に使われる)があるため、cdisc_variable名だけでなく
@@ -992,9 +1043,9 @@ function attachIsRequired(cdiscVariableValues, requiredVarInstances) {
   return cdiscVariableValues;
 }
 
-// validatorTable + dfCdisc(+fieldReferenceTable)から、presence_conditions/required_vars/numeric_bounds/
+// validatorTable + dfCdisc(+fieldReferenceTable, flipFlopTable)から、presence_conditions/required_vars/numeric_bounds/
 // field_ref_bounds/age_boundsを組み立てて返す(Rのbuild_generation_constraints()に対応)
-function buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable) {
+function buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable, flipFlopTable) {
   const fieldLookup = buildFieldLookup(dfCdisc);
   let presenceConditions = [
     ...buildEqualsPresenceConditions(validatorTable, fieldLookup),
@@ -1005,6 +1056,9 @@ function buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable
   ];
   if (fieldReferenceTable && fieldReferenceTable.length > 0) {
     presenceConditions = presenceConditions.concat(buildFieldReferenceCopyConditions(fieldReferenceTable, fieldLookup));
+  }
+  if (flipFlopTable && flipFlopTable.length > 0) {
+    presenceConditions = presenceConditions.concat(buildFlipFlopPresenceConditions(flipFlopTable, fieldLookup));
   }
   const requiredVarInstances = buildRequiredVarInstances(validatorTable, fieldLookup);
   return {
