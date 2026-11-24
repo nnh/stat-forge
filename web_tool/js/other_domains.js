@@ -862,7 +862,9 @@ function addSeq(data, seqVar) {
 // (参照先の値が先の反復で更新されている可能性があるため)。呼び出し側でlabelを跨ぐ行(label!=ref_label)を
 // あらかじめ除いたdateRefBoundsを渡すこと(同じ行内の参照である前提のため)
 function clampDatesToDiscontinuation(data, dateVars, registrationStartDate, discontinuationDate, dateRefBounds, existingData, presenceConditions) {
-  if (!discontinuationDate || discontinuationDate.length === 0 || !data[0] || !("USUBJID" in data[0])) {
+  // 中止日テーブルが空(中止日情報が無い試験)でも、参照関係違反・未来日の修復は行う
+  // (呼び出し側はreorderDatesBySheetSeq等で崩れた参照関係の修復にもこの関数を使っているため)
+  if (!data[0] || !("USUBJID" in data[0])) {
     return data;
   }
   const targetVars = sortDateVarsByDependency(dateVars.filter((v) => v in data[0]), dateRefBounds);
@@ -870,7 +872,7 @@ function clampDatesToDiscontinuation(data, dateVars, registrationStartDate, disc
 
   const today = new Date().toISOString().slice(0, 10);
   const disconByUsubjid = {};
-  discontinuationDate.forEach((r) => {
+  (discontinuationDate || []).forEach((r) => {
     if (r.DISCONDTC != null && !(r.USUBJID in disconByUsubjid)) {
       disconByUsubjid[r.USUBJID] = r.DISCONDTC;
     }
