@@ -77,7 +77,8 @@ validation/
 │   └── test1_checks.R / test2_checks.R / test3_fa_checks.R
 │                                   # 特定のテスト専用のチェック処理(test1/test2/test3から呼ぶ)
 └── tests/
-    └── test1.R 〜 test8.R          # Webツール生成CSVを検証するテスト本体(これを実行する)
+    ├── test1.R 〜 test8.R          # Webツール生成CSVを検証するテスト本体(これを実行する)
+    └── dictionary_check.R          # 変換済み辞書(dictionary_data)を元データと突き合わせるテスト
 
 scripts/
 ├── generate_dummy_data.js          # Web版生成の自動化(Playwright)
@@ -107,6 +108,12 @@ package.json                        # scripts/の依存パッケージ(Playwrigh
 - `validation/tests/test6.R`
 - `validation/tests/test7.R`
 - `validation/tests/test8.R`
+
+変換済み辞書(`dictionary_data/meddra/<version>.js`・`who_drug/<version>.js`)の検証は以下のファイルを実行する。
+辞書を作り直したとき(バージョンの追加・変換処理の修正時)に実行し、`dictionary_data/versions.js` に登録されている全バージョンを、
+Boxの元データ(`config.R` の `external_dict_dir` 配下のMedDRA .asc・WHO Drug/IDF)と突き合わせる:
+
+- `validation/tests/dictionary_check.R`
 
 ##### セットアップ
 
