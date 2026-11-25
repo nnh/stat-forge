@@ -991,3 +991,17 @@ for (sheet in edc_spec_json$sheets) {
   }
   cat(ec_label, ": 前レコード投与終了日チェック: OK(ECSTDTCが1つ前のレコードのECENDTC以降であることを確認、", nrow(tmp_ec), "件)\n", sep = "")
 }
+
+# MH(screening_100)のMedDRA階層
+# 原疾患(ラジオボタン、MHPRESPが空欄)の行はMedDRA入力ではないため、MedDRA階層の各変数が空欄であること。
+# 初発診断(MedDRA入力、MHPRESP=Y)の行は、MedDRA階層の各変数が必須であること
+mh_meddra_vars <- c(
+  "MHLLT", "MHLLTCD", "MHDECOD", "MHPTCD", "MHHLT", "MHHLTCD", "MHHLGT", "MHHLGTCD",
+  "MHBODSYS", "MHBDSYCD", "MHSOC", "MHSOCCD"
+)
+tmp_mh_radio <- mh %>% filter(MHSPID == "screening_100" & MHPRESP == "")
+tmp_mh_radio %>% check_not_empty("レコード有無チェック", domain_name = "MH(screening_100/原疾患)")
+tmp_mh_radio %>% check_blank_vars(mh_meddra_vars, domain_name = "MH(screening_100/原疾患)")
+tmp_mh_meddra <- mh %>% filter(MHSPID == "screening_100" & MHPRESP == "Y")
+tmp_mh_meddra %>% check_not_empty("レコード有無チェック", domain_name = "MH(screening_100/初発診断)")
+tmp_mh_meddra %>% check_required_vars(mh_meddra_vars, domain_name = "MH(screening_100/初発診断)")

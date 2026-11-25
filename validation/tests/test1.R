@@ -535,3 +535,67 @@ names(other_domains) <- toupper(names(other_domains))
 #compare_domain_by_index(other_domains, datasets, 9, exclude = special_domain_names)
 #compare_domain_by_index(other_domains, datasets, 10, exclude = special_domain_names)
 # compare_domain_by_index(generated_datasets, datasets, 13, exclude = special_domain_names)
+
+# 実データ(rawdata)のMH。生成データとの比較用
+raw_mh <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/rawdata/MH.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+test1 <- mh %>% filter(MHSPID == "registration")
+test2 <- raw_mh %>% filter(MHSPID == "registration")
+# mhとraw_mhの列名が(並び順を問わず)一致することを確認する
+only_in_mh <- setdiff(names(mh), names(raw_mh))
+only_in_raw_mh <- setdiff(names(raw_mh), names(mh))
+if (length(only_in_mh) > 0 || length(only_in_raw_mh) > 0) {
+  stop(str_c(
+    "MH: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_mh) > 0) paste(only_in_mh, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_mh) > 0) paste(only_in_raw_mh, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("MH: 列名一致チェック: OK(", length(names(mh)), "列が並び順を除いて一致)\n", sep = "")
+
+# MHSPIDごとに、各列の値の入り方(全空欄/一部空欄/値あり)と値の種類を生成データ・実データで並べて表示する
+summarise_value_pattern <- function(data) {
+  data %>%
+    pivot_longer(-MHSPID, names_to = "variable", values_to = "value") %>%
+    group_by(MHSPID, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+mh_value_pattern <- full_join(
+  summarise_value_pattern(mh), summarise_value_pattern(raw_mh),
+  by = c("MHSPID", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_mh))) %>%
+  arrange(MHSPID, variable)
+mh_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("MH(", MHSPID, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# MHSPIDごとに、各列が全空欄かどうかが生成データと実データで一致することを確認する
+mh_blank_pattern_ng <- mh_value_pattern %>%
+  filter(MHSPID %in% intersect(mh$MHSPID, raw_mh$MHSPID)) %>%
+  filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+if (nrow(mh_blank_pattern_ng) > 0) {
+  stop(str_c(
+    "MH: 空欄パターン一致チェック: NG(",
+    paste(str_c(mh_blank_pattern_ng$MHSPID, "/", mh_blank_pattern_ng$variable, ": 生成=", mh_blank_pattern_ng$pattern_生成, "・実=", mh_blank_pattern_ng$pattern_実), collapse = ", "),
+    ")"
+  ))
+}
+cat("MH: 空欄パターン一致チェック: OK(", paste(intersect(mh$MHSPID, raw_mh$MHSPID), collapse = ", "), ")\n", sep = "")

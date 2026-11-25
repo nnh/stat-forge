@@ -913,3 +913,18 @@ for (qnam in names(suppqual_suffixes)) {
     rename_with(~ str_c(.x, suffix), all_of(target)) %>%
     run_target_value_checks("SUPPQUAL")
 }
+
+# MHのMedDRA階層
+# screening_100のMETASTASIS(ラジオボタン)の行はMedDRA入力ではないため、MedDRA階層の各変数が空欄であること。
+# それ以外の行(screening_100の既往歴・合併症等、medhistory・complicationシート)はMedDRA入力のため、
+# MedDRA階層の各変数が必須であること
+mh_meddra_vars <- c(
+  "MHLLT", "MHLLTCD", "MHDECOD", "MHPTCD", "MHHLT", "MHHLTCD", "MHHLGT", "MHHLGTCD",
+  "MHBODSYS", "MHBDSYCD", "MHSOC", "MHSOCCD"
+)
+tmp_mh_radio <- mh %>% filter(MHSPID == "screening_100" & MHTERM == "METASTASIS")
+tmp_mh_radio %>% check_not_empty("レコード有無チェック", domain_name = "MH(screening_100/METASTASIS)")
+tmp_mh_radio %>% check_blank_vars(mh_meddra_vars, domain_name = "MH(screening_100/METASTASIS)")
+tmp_mh_meddra <- mh %>% filter(!(MHSPID == "screening_100" & MHTERM == "METASTASIS"))
+tmp_mh_meddra %>% check_not_empty("レコード有無チェック", domain_name = "MH(MedDRA入力)")
+tmp_mh_meddra %>% check_required_vars(mh_meddra_vars, domain_name = "MH(MedDRA入力)")
