@@ -9,6 +9,7 @@ source(here("lib/validate_dm.R"))
 source(here("lib/validate_ds.R"))
 source(here("lib/validate_ae.R"))
 source(here("lib/validate_other_domains.R"))
+source(here("lib/read_who_drug_idf.R"))
 # USUBJIDごとの中止日テーブルを作る(DSTERM!="COMPLETED"のレコード。DEATHも含む)。
 # RANDOMIZED(Web版ds_domain.jsのaddRandomizationDsRows()が追加する無作為化マイルストーン行)も、
 # 中止理由ではなく通常は治療開始前の早い日付のため除外する(無作為化日が誤って中止日として扱われないようにするため)。
@@ -593,4 +594,95 @@ check_meddra_hierarchy_random <- function(datasets, meddra_version = "29.1") {
     }
     cat(prefix, ": MedDRA階層チェック: OK(", record_label, "、LLT ", expected$llt_code, "のTERM〜SOCの", length(expected_values), "変数が辞書と一致)\n", sep = "")
   }
+}
+
+# CMのCMDECODが、CMTRTの入力欄の種類に応じて正しく入っている(または空欄になっている)ことを確認する。
+# EDC仕様JSON(json_path)から、シート(alias_name)ごとにCM.TRTに対応する入力欄を調べ、各行を次のように分類する:
+#   - drug型・固定コード(default_value)の入力欄の薬剤名と一致する行: CMDECODがそのコードの一般名(generic_name_en)
+#   - ラジオボタン等(drug型以外)の入力欄の選択肢・固定値と一致する行(チェックボックスの複数選択はカンマ区切り): CMDECODが空欄
+#   - それ以外で、そのシートに自由入力のdrug型の入力欄がある行: CMDECODが薬剤名(full_name_en)から引いた一般名
+#     (辞書に一般名が無い薬剤は空欄)
+#   - CMTRTが空欄の行: CMDECODが空欄
+# どれにも分類できない行や、期待値と一致しない行があればNGで停止する。
+# who_drug_versionは、生成に使ったWHO Drugのバージョン(who_drug_idf_parent_dir配下のフォルダ名。例: "2026 Sep 1")
+check_cmdecod_by_field_type <- function(cm, json_path, who_drug_version) {
+  label <- "CM: CMDECOD入力欄別チェック"
+  edc_spec <- jsonlite::read_json(json_path)
+  who_drug <- suppressWarnings(build_who_drug_idf(who_drug_idf_parent_dir, who_drug_version)) %>%
+    distinct(drug_code, full_name_en, generic_name_en)
+  # 薬剤名(full_name_en) -> 一般名、drug_code -> 一般名(いずれも一般名が空でない行を優先する)
+  generic_by_name <- who_drug %>% filter(!is.na(full_name_en)) %>% arrange(is.na(generic_name_en)) %>% distinct(full_name_en, .keep_all = TRUE)
+  generic_by_code <- who_drug %>% filter(!is.na(generic_name_en)) %>% distinct(drug_code, .keep_all = TRUE)
+  options <- set_names(edc_spec$options, map_chr(edc_spec$options, "name"))
+
+  # シートごとの、CMTRTの入力欄の分類(drug_fixed: 固定コードの薬剤名と一般名、choice: 選択肢・固定値、has_free_drug)
+  sheet_rules <- list()
+  for (sheet in edc_spec$sheets) {
+    fields <- set_names(sheet$field_items, map_chr(sheet$field_items, "name"))
+    trt_fields <- sheet$cdisc_sheet_configs %>%
+      keep(~ identical(.x$prefix, "CM")) %>%
+      map(~ names(keep(.x$table, function(v) identical(v, "TRT")))) %>%
+      unlist() %>%
+      unique()
+    if (length(trt_fields) == 0) next
+    rule <- list(drug_fixed = tibble(CMTRT = character(0), expected = character(0)), choice = character(0), has_free_drug = FALSE)
+    for (fname in trt_fields) {
+      f <- fields[[fname]]
+      default_value <- if (is.null(f$default_value)) "" else f$default_value
+      if (identical(f$field_type, "drug")) {
+        if (str_detect(default_value, "^[0-9]+$")) {
+          # ジェネレータと同じく、CMTRTは薬剤名(full_name_en)、無ければ一般名になる
+          hit <- who_drug %>% filter(drug_code == default_value)
+          trt <- c(hit$full_name_en[!is.na(hit$full_name_en)], hit$generic_name_en[!is.na(hit$generic_name_en)])[1]
+          expected <- generic_by_code$generic_name_en[generic_by_code$drug_code == default_value][1]
+          if (!is.na(trt)) rule$drug_fixed <- bind_rows(rule$drug_fixed, tibble(CMTRT = trt, expected = coalesce(expected, "")))
+        } else {
+          rule$has_free_drug <- TRUE
+        }
+      } else {
+        option_values <- if (!is.null(f$option_name) && !is.null(options[[f$option_name]])) map_chr(options[[f$option_name]]$values, "code") else character(0)
+        rule$choice <- unique(c(rule$choice, option_values, if (default_value != "") default_value))
+      }
+    }
+    sheet_rules[[sheet$alias_name]] <- rule
+  }
+
+  # CMSPIDからシート(alias_name)を引く(繰り返しシートはalias_nameの後ろに連番が付く)
+  alias_of <- function(spid) if_else(spid %in% names(sheet_rules), spid, str_remove(spid, "[0-9]+$"))
+  classified <- cm %>%
+    mutate(row_id = row_number(), alias = alias_of(CMSPID)) %>%
+    pmap_dfr(function(row_id, alias, CMTRT, CMDECOD, USUBJID, CMSPID, ...) {
+      rule <- sheet_rules[[alias]]
+      category <- NA_character_
+      expected <- NA_character_
+      if (CMTRT == "") {
+        category <- "CMTRT空欄"
+        expected <- ""
+      } else if (!is.null(rule) && CMTRT %in% rule$drug_fixed$CMTRT) {
+        category <- "drug型(固定コード)"
+        expected <- rule$drug_fixed$expected[rule$drug_fixed$CMTRT == CMTRT][1]
+      } else if (!is.null(rule) && (CMTRT %in% rule$choice || all(str_split_1(CMTRT, ",") %in% rule$choice))) {
+        # チェックボックスで複数選択した行は、選択肢がカンマ区切りで入る
+        category <- "drug型以外"
+        expected <- ""
+      } else if (!is.null(rule) && rule$has_free_drug) {
+        category <- "drug型(自由入力)"
+        expected <- coalesce(generic_by_name$generic_name_en[generic_by_name$full_name_en == CMTRT][1], "")
+      }
+      tibble(row_id, USUBJID, CMSPID, CMTRT, CMDECOD, category, expected)
+    })
+
+  unclassified <- classified %>% filter(is.na(category))
+  if (nrow(unclassified) > 0) {
+    stop(str_c(label, ": NG(入力欄を特定できない行が", nrow(unclassified), "件。例: ",
+      paste(head(str_c(unclassified$USUBJID, " ", unclassified$CMSPID, " CMTRT=\"", unclassified$CMTRT, "\""), 5), collapse = ", "), ")"))
+  }
+  mismatch <- classified %>% filter(CMDECOD != expected)
+  if (nrow(mismatch) > 0) {
+    stop(str_c(label, ": NG(", nrow(mismatch), "件。例: ",
+      paste(head(str_c(mismatch$USUBJID, " ", mismatch$CMSPID, " [", mismatch$category, "] CMTRT=\"", mismatch$CMTRT,
+        "\" CMDECOD=\"", mismatch$CMDECOD, "\" 期待値=\"", mismatch$expected, "\""), 5), collapse = ", "), ")"))
+  }
+  summary <- classified %>% count(category) %>% mutate(text = str_c(category, " ", n, "件")) %>% pull(text)
+  cat(label, ": OK(", paste(summary, collapse = "、"), ")\n", sep = "")
 }

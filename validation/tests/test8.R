@@ -356,3 +356,7 @@ cat("CM: 列名一致チェック: OK(", length(names(cm)), "列が並び順を�
 # MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
 # TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
 c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")
+
+# CMDECODが、CMTRTの入力欄の種類(drug型の固定コード・自由入力、ラジオボタン等)に応じて
+# 一般名が入っている、または空欄であることを確認する
+cm %>% check_cmdecod_by_field_type(json_path, who_drug_version = "2026 Sep 1")
