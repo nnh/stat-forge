@@ -1692,3 +1692,7 @@ cat("割り付け確認: allocation1=H(", length(usubjid_arm_h), "名)は全員h
 # 後から"A"(結果返却あり)が選ばれれば他のARMと同じくpcrmrdtp2やその先の各リスク群シートに
 # 進みうるが、この分岐はSDTM出力からは観測できないため、S/Iについては検証を行わない
 
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")

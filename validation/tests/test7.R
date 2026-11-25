@@ -1383,3 +1383,7 @@ vs %>% run_vs_testcd_checks("lab_discon", "DIABP", "_38", 0, 200, fixed_value_ch
 vs %>% run_vs_testcd_checks("lab_discon", "TEMP", "_39", 20, 45, fixed_value_checks_csv_path)
 vs %>% run_vs_testcd_checks("lab_discon", "PULSE", "_40", 0, 400, fixed_value_checks_csv_path)
 
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")

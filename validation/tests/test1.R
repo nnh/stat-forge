@@ -599,3 +599,44 @@ if (nrow(mh_blank_pattern_ng) > 0) {
   ))
 }
 cat("MH: 空欄パターン一致チェック: OK(", paste(intersect(mh$MHSPID, raw_mh$MHSPID), collapse = ", "), ")\n", sep = "")
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")
+
+# 実データ(rawdata)の各ドメイン(MH・CMは個別に比較するため除く)について、生成データと列名が
+# (並び順を問わず)一致することを確認する。CO・RELRECは生成対象外のため除く
+raw_compare_datasets <- c(list(AE = ae, DM = dm, DS = ds), other_domains)
+names(raw_compare_datasets) <- toupper(names(raw_compare_datasets))
+for (domain in c("AE", "CE", "DM", "DS", "EC", "FA", "LB", "PE", "PR", "QS", "RS", "SC", "TR", "TU")) {
+  generated <- raw_compare_datasets[[domain]]
+  raw <- read_csv(
+    file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/rawdata", str_c(domain, ".csv")),
+    col_types = cols(.default = "c"), na = character(0)
+  )
+  only_in_generated <- setdiff(names(generated), names(raw))
+  only_in_raw <- setdiff(names(raw), names(generated))
+  if (length(only_in_generated) > 0 || length(only_in_raw) > 0) {
+    stop(str_c(
+      domain, ": 列名一致チェック: NG(生成データのみ: ", if (length(only_in_generated) > 0) paste(only_in_generated, collapse = ", ") else "(なし)",
+      " / 実データのみ: ", if (length(only_in_raw) > 0) paste(only_in_raw, collapse = ", ") else "(なし)", ")"
+    ))
+  }
+  cat(domain, ": 列名一致チェック: OK(", length(names(generated)), "列が並び順を除いて一致)\n", sep = "")
+}
+
+# 実データ(rawdata)のCM。生成データ(cm)との比較用
+raw_cm <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/rawdata/CM.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# cmとraw_cmの列名が(並び順を問わず)一致することを確認する
+only_in_cm <- setdiff(names(cm), names(raw_cm))
+only_in_raw_cm <- setdiff(names(raw_cm), names(cm))
+if (length(only_in_cm) > 0 || length(only_in_raw_cm) > 0) {
+  stop(str_c(
+    "CM: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_cm) > 0) paste(only_in_cm, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_cm) > 0) paste(only_in_raw_cm, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("CM: 列名一致チェック: OK(", length(names(cm)), "列が並び順を除いて一致)\n", sep = "")

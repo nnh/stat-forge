@@ -268,3 +268,91 @@ if (nrow(mh_blank_pattern_ng) > 0) {
   ))
 }
 cat("MH: 空欄パターン一致チェック: OK(", paste(mh_common_groups, collapse = ", "), ")\n", sep = "")
+
+# 実データ(rawdata)のRS。生成データ(rs)との比較用
+raw_rs <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/RS.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# rsとraw_rsの列名が(並び順を問わず)一致することを確認する
+only_in_rs <- setdiff(names(rs), names(raw_rs))
+only_in_raw_rs <- setdiff(names(raw_rs), names(rs))
+if (length(only_in_rs) > 0 || length(only_in_raw_rs) > 0) {
+  stop(str_c(
+    "RS: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_rs) > 0) paste(only_in_rs, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_rs) > 0) paste(only_in_raw_rs, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("RS: 列名一致チェック: OK(", length(names(rs)), "列が並び順を除いて一致)\n", sep = "")
+
+# VISITNUM=100(Screening)のレコードについて、RSTESTCDごとに各列の値の入り方(全空欄/一部空欄/値あり)と
+# 値の種類を生成データ・実データで並べて表示する
+summarise_rs_value_pattern <- function(data) {
+  data %>%
+    filter(VISITNUM == "100") %>%
+    pivot_longer(-RSTESTCD, names_to = "variable", values_to = "value") %>%
+    group_by(RSTESTCD, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+rs_value_pattern <- full_join(
+  summarise_rs_value_pattern(rs), summarise_rs_value_pattern(raw_rs),
+  by = c("RSTESTCD", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_rs))) %>%
+  arrange(RSTESTCD, variable)
+rs_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("RS(VISITNUM=100/", RSTESTCD, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# VISITNUM=100のレコードについて、RSTESTCDごとに各列が全空欄かどうかが生成データと実データで一致することを確認する
+rs_common_testcds <- intersect(
+  rs %>% filter(VISITNUM == "100") %>% pull(RSTESTCD),
+  raw_rs %>% filter(VISITNUM == "100") %>% pull(RSTESTCD)
+)
+rs_blank_pattern_ng <- rs_value_pattern %>%
+  filter(RSTESTCD %in% rs_common_testcds) %>%
+  filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+if (nrow(rs_blank_pattern_ng) > 0) {
+  stop(str_c(
+    "RS(VISITNUM=100): 空欄パターン一致チェック: NG(",
+    paste(str_c(rs_blank_pattern_ng$RSTESTCD, "/", rs_blank_pattern_ng$variable, ": 生成=", rs_blank_pattern_ng$pattern_生成, "・実=", rs_blank_pattern_ng$pattern_実), collapse = ", "),
+    ")"
+  ))
+}
+cat("RS(VISITNUM=100): 空欄パターン一致チェック: OK(", paste(unique(rs_common_testcds), collapse = ", "), ")\n", sep = "")
+
+# 実データ(rawdata)のCM。生成データ(cm)との比較用
+raw_cm <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/CM.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# cmとraw_cmの列名が(並び順を問わず)一致することを確認する
+only_in_cm <- setdiff(names(cm), names(raw_cm))
+only_in_raw_cm <- setdiff(names(raw_cm), names(cm))
+if (length(only_in_cm) > 0 || length(only_in_raw_cm) > 0) {
+  stop(str_c(
+    "CM: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_cm) > 0) paste(only_in_cm, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_cm) > 0) paste(only_in_raw_cm, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("CM: 列名一致チェック: OK(", length(names(cm)), "列が並び順を除いて一致)\n", sep = "")
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")

@@ -545,3 +545,52 @@ run_full_validation <- function(ae, dm, ds, other_domains, cdisc_variable_values
     death_consistency = death_consistency
   )
 }
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する。
+# HLT/HLGT/SOCは、mdhier.ascで主SOC(primary_soc_fg=Y)とされている経路と比べる。
+# datasetsはprefix名(例: "AE", "MH"。大文字・小文字は問わない)をキーにしたデータフレームのリスト。
+# {prefix}LLTCDと{prefix}SOCCDの両方の列を持つドメインだけが対象になる。
+# meddra_versionは、external_dict_dir/MedDRA配下の元データのフォルダ名(生成に使ったバージョンに合わせる)
+check_meddra_hierarchy_random <- function(datasets, meddra_version = "29.1") {
+  meddra_asc_dir <- file.path(external_dict_dir, "MedDRA", meddra_version)
+  read_meddra_asc <- function(filename) {
+    read_delim(file.path(meddra_asc_dir, filename), delim = "$", col_names = FALSE, col_types = cols(.default = "c"), quote = "", na = character(0))
+  }
+  meddra_llt <- read_meddra_asc("llt.asc") %>% select(llt_code = X1, llt_name = X2, pt_code = X3)
+  meddra_pt <- read_meddra_asc("pt.asc") %>% select(pt_code = X1, pt_name = X2)
+  meddra_primary_path <- read_meddra_asc("mdhier.asc") %>%
+    filter(X12 == "Y") %>%
+    select(pt_code = X1, hlt_code = X2, hlgt_code = X3, soc_code = X4, hlt_name = X6, hlgt_name = X7, soc_name = X8)
+  meddra_expected <- meddra_llt %>%
+    left_join(meddra_pt, by = "pt_code") %>%
+    left_join(meddra_primary_path, by = "pt_code")
+
+  names(datasets) <- toupper(names(datasets))
+  coded_domains <- datasets[map_lgl(names(datasets), ~ all(str_c(.x, c("LLTCD", "SOCCD")) %in% names(datasets[[.x]])))]
+  for (prefix in names(coded_domains)) {
+    coded <- coded_domains[[prefix]] %>% filter(.data[[str_c(prefix, "LLTCD")]] != "")
+    if (nrow(coded) == 0) stop(str_c(prefix, ": MedDRA階層チェック: NG(MedDRAコードが入っているレコードがありません)"))
+    record <- coded %>% slice_sample(n = 1)
+    expected <- meddra_expected %>% filter(llt_code == record[[str_c(prefix, "LLTCD")]])
+    if (nrow(expected) != 1) stop(str_c(prefix, ": MedDRA階層チェック: NG(LLTコード", record[[str_c(prefix, "LLTCD")]], "が辞書に1件で見つかりません)"))
+    # 変数(prefixを除いた名前)と、辞書から引いた期待値の対応
+    expected_values <- c(
+      TERM = expected$llt_name, LLT = expected$llt_name, LLTCD = expected$llt_code,
+      DECOD = expected$pt_name, PTCD = expected$pt_code,
+      HLT = expected$hlt_name, HLTCD = expected$hlt_code, HLGT = expected$hlgt_name, HLGTCD = expected$hlgt_code,
+      BODSYS = expected$soc_name, BDSYCD = expected$soc_code, SOC = expected$soc_name, SOCCD = expected$soc_code
+    )
+    actual_values <- map_chr(names(expected_values), ~ record[[str_c(prefix, .x)]])
+    record_label <- str_c(record$USUBJID, " ", prefix, "SEQ=", record[[str_c(prefix, "SEQ")]], " ", prefix, "SPID=", record[[str_c(prefix, "SPID")]])
+    mismatch <- which(actual_values != expected_values)
+    if (length(mismatch) > 0) {
+      stop(str_c(
+        prefix, ": MedDRA階層チェック: NG(", record_label, " - ",
+        paste(str_c(prefix, names(expected_values)[mismatch], ": 実際=\"", actual_values[mismatch], "\"・辞書=\"", expected_values[mismatch], "\""), collapse = ", "),
+        ")"
+      ))
+    }
+    cat(prefix, ": MedDRA階層チェック: OK(", record_label, "、LLT ", expected$llt_code, "のTERM〜SOCの", length(expected_values), "変数が辞書と一致)\n", sep = "")
+  }
+}

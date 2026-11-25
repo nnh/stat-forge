@@ -1005,3 +1005,7 @@ tmp_mh_radio %>% check_blank_vars(mh_meddra_vars, domain_name = "MH(screening_10
 tmp_mh_meddra <- mh %>% filter(MHSPID == "screening_100" & MHPRESP == "Y")
 tmp_mh_meddra %>% check_not_empty("レコード有無チェック", domain_name = "MH(screening_100/初発診断)")
 tmp_mh_meddra %>% check_required_vars(mh_meddra_vars, domain_name = "MH(screening_100/初発診断)")
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")

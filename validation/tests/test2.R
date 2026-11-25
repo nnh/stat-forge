@@ -558,3 +558,28 @@ check_vs_testcd(vs_done, "SYSBP", target_visitnum, "_5", fixed_value_checks_csv_
 check_vs_testcd(vs_done, "DIABP", target_visitnum, "_6", fixed_value_checks_csv_path, vstptnum = 20, has_blfl = FALSE)
 run_vs_testcd_checks_all_cycles(vs_done, fixed_value_checks_csv_path)
 
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")
+
+# 実データ(rawdata)の各ドメインについて、生成データと列名が(並び順を問わず)一致することを確認する。
+# RELRECは生成対象外のため除く
+raw_compare_datasets <- c(list(AE = ae, DM = dm, DS = ds), other_domains)
+names(raw_compare_datasets) <- toupper(names(raw_compare_datasets))
+for (domain in c("AE", "CE", "CM", "DM", "DS", "EC", "EG", "IE", "LB", "MH", "MI", "PR", "QS", "RS", "TR", "TU", "VS")) {
+  generated <- raw_compare_datasets[[domain]]
+  raw <- read_csv(
+    file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test2/rawdata", str_c(domain, ".csv")),
+    col_types = cols(.default = "c"), na = character(0)
+  )
+  only_in_generated <- setdiff(names(generated), names(raw))
+  only_in_raw <- setdiff(names(raw), names(generated))
+  if (length(only_in_generated) > 0 || length(only_in_raw) > 0) {
+    stop(str_c(
+      domain, ": 列名一致チェック: NG(生成データのみ: ", if (length(only_in_generated) > 0) paste(only_in_generated, collapse = ", ") else "(なし)",
+      " / 実データのみ: ", if (length(only_in_raw) > 0) paste(only_in_raw, collapse = ", ") else "(なし)", ")"
+    ))
+  }
+  cat(domain, ": 列名一致チェック: OK(", length(names(generated)), "列が並び順を除いて一致)\n", sep = "")
+}

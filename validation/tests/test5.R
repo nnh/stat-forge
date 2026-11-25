@@ -968,3 +968,7 @@ for (fcmmrd_spid in c("fcmmrd_d60", "fcmmrd_d180", "fcmmrd_d365")) {
 }
 
 
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")
