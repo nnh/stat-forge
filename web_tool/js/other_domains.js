@@ -1718,9 +1718,16 @@ function buildRepeatedDomain(dm, spec, prefix, registrationStartDate, meddraData
       meddraData.forEach((r) => {
         if (!(r.llt_name in lltLookup)) lltLookup[r.llt_name] = r;
       });
+      // MedDRA階層は、その行(alias_name/label)でmeddra型の入力欄に対応する変数からだけ付ける。
+      // 同じcdisc_variableがラジオボタン等MedDRA型以外の入力欄にも対応付けられている場合
+      // (例: MHTERM)、その入力欄から出力される行のMedDRA階層は空欄にする
+      const meddraBlockKeys = new Set(
+        spec.filter((r) => r.field_type === "meddra").map((r) => `${r.alias_name}|${r.label}|${r.cdisc_variable}`)
+      );
       const meddraSample = data.map((row) => {
         let lltName = null;
         for (let i = 0; i < meddraTypeVars.length; i += 1) {
+          if (!meddraBlockKeys.has(`${row.alias_name}|${row.label}|${meddraTypeVars[i]}`)) continue;
           if (row[meddraTypeVars[i]] != null) {
             lltName = row[meddraTypeVars[i]];
             break;
