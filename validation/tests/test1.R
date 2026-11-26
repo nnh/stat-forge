@@ -644,3 +644,6 @@ cat("CM: 列名一致チェック: OK(", length(names(cm)), "列が並び順を�
 # CMDECODが、CMTRTの入力欄の種類(drug型の固定コード・自由入力、ラジオボタン等)に応じて
 # 一般名が入っている、または空欄であることを確認する
 cm %>% check_cmdecod_by_field_type(json_path, who_drug_version = "2026 Sep 1")
+
+# 各ドメインの--SEQが、ドメイン全体で1から行数までの通し番号になっていることを確認する
+c(list(AE = ae, DS = ds), other_domains) %>% check_seq_sequential()

@@ -1006,3 +1006,6 @@ if (nrow(tmp_ds_not_first) > 0) {
   stop(str_c(label, ": 先頭レコードチェック: NG(RANDOMIZEDが最初のレコードでない被験者: ", nrow(tmp_ds_not_first), "名。例: ", paste(head(tmp_ds_not_first$USUBJID, 5), collapse = ", "), ")"))
 }
 cat(label, ": 先頭レコードチェック: OK(", nrow(tmp_ds), "名ともRANDOMIZEDがDSSEQ最小のレコード)\n", sep = "")
+
+# 各ドメインの--SEQが、ドメイン全体で1から行数までの通し番号になっていることを確認する
+c(list(AE = ae, DS = ds), other_domains) %>% check_seq_sequential()

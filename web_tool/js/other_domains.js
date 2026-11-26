@@ -1277,12 +1277,6 @@ function buildGenericDomain(dm, spec, prefix, registrationStartDate, meddraData,
   data = populateDoseFields(data, spec);
   data = populateGenericDummyFields(data, spec, opts.fieldNumericBounds);
   const seqVar = `${prefix}SEQ`;
-  // wave分割していない(existingData無し)通常時は、従来通りここでSEQ相当の連番を振る。
-  // wave分割時は、後段でexistingData(前wave分)と結合してから、finalize=trueのタイミングで
-  // まとめて振る(通しの連番にするため)。SUPPQUALはSEQを持たないため対象外
-  if (!existingData && !isSuppqual) {
-    addSeq(data, seqVar);
-  }
 
   const meddraVars = [...new Set(spec.filter((r) => r.field_type === "meddra").map((r) => r.cdisc_variable))];
   let codingCols = [];
@@ -1314,6 +1308,13 @@ function buildGenericDomain(dm, spec, prefix, registrationStartDate, meddraData,
     injected.injectedCols.forEach((c) => delete row[c]);
     dateInjectedCols.forEach((c) => delete row[c]);
   });
+  // wave分割していない(existingData無し)通常時は、ここでSEQ相当の連番を振る。行の削除
+  // (dropAllBlankRequiredRecords等)より後に振ることで、ドメイン全体で1から行数までの通し番号にする。
+  // wave分割時は、後段でexistingData(前wave分)と結合してから、finalize=trueのタイミングで
+  // まとめて振る(通しの連番にするため)。SUPPQUALはSEQを持たないため対象外
+  if (!existingData && !isSuppqual) {
+    addSeq(data, seqVar);
+  }
 
   // drug変数の行について、prefixDECODにgeneric_name_enを格納する(presence_conditions等で値が変わった後の
   // 最終状態を見る)。CMドメインは、drug変数の有無や固定コードかどうかにかかわらず常にCMDECOD列を作る。

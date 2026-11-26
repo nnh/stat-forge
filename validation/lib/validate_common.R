@@ -547,6 +547,28 @@ run_full_validation <- function(ae, dm, ds, other_domains, cdisc_variable_values
   )
 }
 
+# ドメインごとに、{prefix}SEQがドメイン全体で1から行数までの通し番号(被験者をまたいで連番、重複・飛びなし)に
+# なっていることを確認する(issue #49)。datasetsはprefix名(例: "AE", "cm"。大文字・小文字は問わない)をキーにした
+# データフレームのリスト。{prefix}SEQ列を持たないドメイン(DM・SUPPQUAL等)と、0行のドメインは対象外
+check_seq_sequential <- function(datasets) {
+  names(datasets) <- toupper(names(datasets))
+  checked <- character(0)
+  for (prefix in names(datasets)) {
+    data <- datasets[[prefix]]
+    seq_var <- str_c(prefix, "SEQ")
+    if (!(seq_var %in% names(data)) || nrow(data) == 0) next
+    seq_values <- sort(as.numeric(data[[seq_var]]))
+    if (!identical(seq_values, as.numeric(seq_len(nrow(data))))) {
+      stop(str_c(
+        prefix, ": ", seq_var, "通し番号チェック: NG(", nrow(data), "行に対して、最小", min(seq_values, na.rm = TRUE),
+        "・最大", max(seq_values, na.rm = TRUE), "・重複", sum(duplicated(seq_values)), "件・空欄", sum(is.na(seq_values)), "件)"
+      ), call. = FALSE)
+    }
+    checked <- c(checked, str_c(prefix, "(", nrow(data), "行)"))
+  }
+  cat("SEQ通し番号チェック: OK(", paste(checked, collapse = ", "), ")\n", sep = "")
+}
+
 # MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
 # TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する。
 # HLT/HLGT/SOCは、mdhier.ascで主SOC(primary_soc_fg=Y)とされている経路と比べる。
