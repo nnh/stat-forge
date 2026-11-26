@@ -631,9 +631,9 @@ check_cmdecod_by_field_type <- function(cm, json_path, who_drug_version) {
       default_value <- if (is.null(f$default_value)) "" else f$default_value
       if (identical(f$field_type, "drug")) {
         if (str_detect(default_value, "^[0-9]+$")) {
-          # ジェネレータと同じく、CMTRTは薬剤名(full_name_en)、無ければ一般名になる
+          # ジェネレータと同じく、CMTRTは薬剤名(full_name_en)、無ければ一般名の大文字表記になる
           hit <- who_drug %>% filter(drug_code == default_value)
-          trt <- c(hit$full_name_en[!is.na(hit$full_name_en)], hit$generic_name_en[!is.na(hit$generic_name_en)])[1]
+          trt <- c(hit$full_name_en[!is.na(hit$full_name_en)], str_to_upper(hit$generic_name_en[!is.na(hit$generic_name_en)]))[1]
           expected <- generic_by_code$generic_name_en[generic_by_code$drug_code == default_value][1]
           if (!is.na(trt)) rule$drug_fixed <- bind_rows(rule$drug_fixed, tibble(CMTRT = trt, expected = coalesce(expected, "")))
         } else {

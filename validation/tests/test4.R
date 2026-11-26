@@ -156,13 +156,13 @@ str_c(target_cm_cols, suffix) %>%
 # 同じCMSPID内には被験者ごとに異なる任意の併用薬(CMCAT/CMENRTPT/CMENTPT/CMPRESPは同じ固定値
 # パターンだが薬剤名が多岐にわたる)も混在するため、パネル完全性チェックはCMTRT %in% expected_panelで
 # 絞り込んで行う。maint2(4visit)/maint3(4visit)は、それに輸血2種(PLATELETS/RED BLOOD CELLS)を
-# 加えた13項目パネルになる。Miconazole(WHO Drugコード6290400)は、full_name_enが辞書上未登録で
+# 加えた13項目パネルになる。MICONAZOLE(WHO Drugコード6290400)は、full_name_enが辞書上未登録で
 # generic_name_enへのフォールバックが無いと生成時にランダムな薬剤名になる不具合があったため、
 # other_domains.jsの修正後に追加された項目
 cm_antifungal_panel <- c(
   "VORICONAZOLE", "MICAFUNGIN NA", "CASPOFUNGIN ACETATE", "POSACONAZOLE",
   "ISAVUCONAZONIUM SULFATE", "FLUCONAZOLE", "ITRACONAZOLE", "FOSFLUCONAZOLE",
-  "GCSF", "OTHER ANTIFUNGAL", "Miconazole"
+  "GCSF", "OTHER ANTIFUNGAL", "MICONAZOLE"
 )
 cm_maint_panel <- c(cm_antifungal_panel, "PLATELETS", "RED BLOOD CELLS")
 

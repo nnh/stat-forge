@@ -808,7 +808,7 @@ function populateDrugFields(data, spec, drugVars, whoDrugIdf) {
           fixedName = hit.full_name_en;
         } else {
           const genericHit = whoDrugIdf.find((r) => r.drug_code === defaultValues[0] && r.generic_name_en != null);
-          if (genericHit) fixedName = genericHit.generic_name_en;
+          if (genericHit) fixedName = genericHit.generic_name_en.toUpperCase();
         }
       }
       targetRows.forEach((row) => {
@@ -1631,7 +1631,7 @@ function buildRepeatedDomain(dm, spec, prefix, registrationStartDate, meddraData
             fixedName = hit.full_name_en;
           } else {
             const genericHit = whoDrugIdf.find((r) => r.drug_code === dv && r.generic_name_en != null);
-            if (genericHit) fixedName = genericHit.generic_name_en;
+            if (genericHit) fixedName = genericHit.generic_name_en.toUpperCase();
           }
         }
         if (fixedName != null) {

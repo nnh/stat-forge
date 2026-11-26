@@ -321,7 +321,7 @@ check_ce_simple(ce, "second_cancer", "SECOND CANCER", "_21", fixed_value_checks_
 # CM
 tmp_cm <- cm %>% filter(CMTRT == "CYCLOPHOSPHAMIDE HYDRATE")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 15000, domain_name = "CM")
-tmp_cm <- cm %>% filter(CMTRT == "Cytarabine")
+tmp_cm <- cm %>% filter(CMTRT == "CYTARABINE")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 18000, domain_name = "CM")
 tmp_cm <- cm %>% filter(CMTRT == "ETOPOSIDE")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 3600, domain_name = "CM")
@@ -331,17 +331,16 @@ tmp_cm <- cm %>% filter(CMTRT == "FLUDARABINE PHOSPHATE")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 360, domain_name = "CM")
 tmp_cm <- cm %>% filter(CMTRT == "CLOFARABINE")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 600, domain_name = "CM")
-tmp_cm <- cm %>% filter(CMTRT == "BUSULFAN" | CMTRT == "Busulfan")
+tmp_cm <- cm %>% filter(CMTRT == "BUSULFAN")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 30, domain_name = "CM")
 tmp_cm <- cm %>% filter(
   CMTRT == "CYCLOPHOSPHAMIDE HYDRATE" |
-    CMTRT == "Cytarabine" |
+    CMTRT == "CYTARABINE" |
     CMTRT == "ETOPOSIDE" |
     CMTRT == "MELPHALAN" |
     CMTRT == "FLUDARABINE PHOSPHATE" |
     CMTRT == "CLOFARABINE" |
-    CMTRT == "BUSULFAN" |
-    CMTRT == "Busulfan") %>%
+    CMTRT == "BUSULFAN") %>%
   filter(CMPRESP == "Y")
 suffix <- "_1"
 target_cm_cols <- c("CMCAT", "CMPRESP", "CMOCCUR")
@@ -461,7 +460,7 @@ tmp_ec %>% filter(ECOCCUR == "N") %>% check_blank_vars(c("ECDOSTXT", "ECSTDTC"),
 # EC(ec_standard_2_400)
 target_ec_cols <- c("ECTRT", "ECMOOD", "ECPRESP")
 
-tmp_ec <- ec %>% filter(ECSPID == "ec_standard_2_400" & ECTRT == "Ciclosporin")
+tmp_ec <- ec %>% filter(ECSPID == "ec_standard_2_400" & ECTRT == "CICLOSPORIN")
 tmp_ec %>% check_required_vars("ECOCCUR", domain_name = "EC")
 suffix <- "_3"
 tmp_ec_renamed <- tmp_ec %>% rename_with(~ str_c(.x, suffix), all_of(target_ec_cols))
