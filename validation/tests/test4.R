@@ -263,12 +263,8 @@ dd %>% check_required_vars(c("DDORRES", "DDRESCAT"), domain_name = "DD")
 dd %>% check_values_subset_of("DDORRES", dd_orres_values, domain_name = "DD")
 dd %>% check_values_subset_of("DDRESCAT", dd_rescat_values, domain_name = "DD")
 
-# DS(allocation/discon/withdrawal)
-# 3シートとも、DSCAT/EPOCHが固定値、DSTERMが許容値セットの範囲内、DSDTCが必須という共通パターンを
-# 持つ。DSSTDTCは、allocation(マイルストーン報告)では常に空欄、discon/withdrawal(中止・脱落報告)
-# では常に必須
+# DS(discon/withdrawal)
 target_ds_cols <- c("DSCAT", "EPOCH")
-ds_allocation_term_values <- "RANDOMIZED"
 ds_discon_term_values <- c(
   "ADVERSE EVENT", "COMPLETED", "DEATH", "DISCONTINUATION BY PHYSICIAN DECISION",
   "DISCONTINUATION BY SUBJECT", "DISEASE RELAPSE", "FAILURE TO MEET CONTINUATION CRITERIA",
@@ -303,7 +299,6 @@ check_ds_disposition <- function(ds, dsspid, suffix, fixed_value_checks_csv_path
   cat(label, "チェック: OK(", nrow(tmp_ds), "件)\n", sep = "")
 }
 
-check_ds_disposition(ds, "allocation", "_1", fixed_value_checks_csv_path, ds_allocation_term_values, dsstdtc_required = FALSE)
 check_ds_disposition(ds, "discon", "_2", fixed_value_checks_csv_path, ds_discon_term_values, dsstdtc_required = TRUE)
 check_ds_disposition(ds, "withdrawal", "_3", fixed_value_checks_csv_path, ds_withdrawal_term_values, dsstdtc_required = TRUE)
 

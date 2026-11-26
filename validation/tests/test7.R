@@ -472,7 +472,7 @@ tmp_ds_1 %>% check_required_vars(c("DSTERM", "DSSTDTC"), domain_name = label)
 tmp_ds_1 %>% check_date_before_today("DSSTDTC", domain_name = label)
 
 # DS(allocation)
-# JSONにcdisc_sheet_configsが無い(割付シート)。DSCAT/DSTERMが固定値、EPOCHが空欄の固定値、DSSTDTCは常に空欄であること
+# JSONにcdisc_sheet_configsが無い(割付シート)。DSCAT/DSTERMが固定値、EPOCHが空欄の固定値
 suffix <- "_2"
 target <- c("DSCAT", "DSTERM", "EPOCH")
 label <- "DS(allocation)"
@@ -481,7 +481,8 @@ tmp_ds_2 %>% check_not_empty("レコード有無チェック", domain_name = lab
 tmp_ds_2 %>%
   rename_with(~ str_c(.x, suffix), all_of(target)) %>%
   run_target_value_checks("DS")
-tmp_ds_2 %>% check_blank_vars("DSSTDTC", domain_name = label)
+tmp_ds_2 %>% check_date_before_today("DSDTC", domain_name = label)
+tmp_ds_2 %>% check_date_before_today("DSSTDTC", domain_name = label)
 
 # DS(withdrawal)
 # DSCATが固定値、DSTERM・EPOCHが選択肢(is_usable)の範囲内であること。
