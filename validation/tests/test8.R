@@ -939,3 +939,69 @@ for (dsspid in ds_compare_spids) {
   }
   cat("DS(", dsspid, "): 空欄パターン一致チェック: OK\n", sep = "")
 }
+
+# DD
+# 実データ(rawdata)のDD。生成データ(dd)との比較用
+raw_dd <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/DD.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# ddとraw_ddの列名が(並び順を問わず)一致することを確認する
+only_in_dd <- setdiff(names(dd), names(raw_dd))
+only_in_raw_dd <- setdiff(names(raw_dd), names(dd))
+if (length(only_in_dd) > 0 || length(only_in_raw_dd) > 0) {
+  stop(str_c(
+    "DD: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_dd) > 0) paste(only_in_dd, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_dd) > 0) paste(only_in_raw_dd, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("DD: 列名一致チェック: OK(", length(names(dd)), "列が並び順を除いて一致)\n", sep = "")
+
+# DDSPID・DDTESTCDごとに、各列の値の入り方(全空欄/一部空欄/値あり)と値の種類を生成データ・実データで並べて表示する
+summarise_dd_value_pattern <- function(data) {
+  data %>%
+    pivot_longer(-c(DDSPID, DDTESTCD), names_to = "variable", values_to = "value") %>%
+    group_by(DDSPID, DDTESTCD, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+dd_value_pattern <- full_join(
+  summarise_dd_value_pattern(dd), summarise_dd_value_pattern(raw_dd),
+  by = c("DDSPID", "DDTESTCD", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_dd))) %>%
+  arrange(DDSPID, DDTESTCD, variable)
+dd_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("DD(", DDSPID, "/", DDTESTCD, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# 生成データ・実データの両方にあるDDSPID・DDTESTCDについて、各列が全空欄かどうかが一致することを確認する
+dd_blank_pattern_ng <- dd_value_pattern %>%
+  filter(!is.na(pattern_生成) & !is.na(pattern_実)) %>%
+  filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+if (nrow(dd_blank_pattern_ng) > 0) {
+  stop(str_c(
+    "DD: 空欄パターン一致チェック: NG(",
+    paste(str_c(dd_blank_pattern_ng$DDSPID, "/", dd_blank_pattern_ng$DDTESTCD, "/", dd_blank_pattern_ng$variable, ": 生成=", dd_blank_pattern_ng$pattern_生成, "・実=", dd_blank_pattern_ng$pattern_実), collapse = ", "),
+    ")"
+  ))
+}
+cat("DD: 空欄パターン一致チェック: OK\n")
+
+# 各ドメインの--SEQが、ドメイン全体で1から行数までの通し番号になっていることを確認する
+c(list(AE = ae, DS = ds), other_domains) %>% check_seq_sequential()
