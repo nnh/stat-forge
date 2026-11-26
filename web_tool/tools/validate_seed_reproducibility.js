@@ -106,7 +106,7 @@ function generateAndWriteCsvs(edcSpec, seedValue, outDir) {
   ds = populateDsDomain(ds, cdiscVariableValues, registrationStartDate, meddraData, presenceConditions, numericBounds, fieldRefBounds, dateRefBounds);
   const deathDate = buildDeathDateTable(ae);
   ds = finalizeDsDisposition(ds, deathDate, cdiscVariableValues);
-  ds = addRandomizationDsRows(ds, dm, registrationStartDate);
+  ds = addRandomizationDsRows(ds, dm, registrationStartDate, edcSpec.sheets, dmResult.activeSheets);
   const discontinuationDate = buildDiscontinuationDateTable(ds);
 
   const activeSheetTable = buildActiveSheetTable(dmResult.activeSheets);

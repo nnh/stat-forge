@@ -512,14 +512,25 @@ function finalizeDsDisposition(ds, deathDate, cdiscVariableValues, completedRate
   return result;
 }
 
-// 割り付け(群)があるUSUBJID(dm.ARMが空でない)に対して、DSドメインにランダム化のマイルストーン行
+// 無作為化の割り付けシート(category=="allocation"で、allocation_methodが"manual"以外)で群を割り付けられた
+// USUBJID(activeSheetsにそのシートを含む)に対して、DSドメインにランダム化のマイルストーン行
 // (DSCAT="PROTOCOL MILESTONE", DSDECOD/DSTERM="RANDOMIZED")を追加する。
-// dm.ARMが全員空("")の場合(単群、割り付けなし)は何もしない。
+// "manual"の割り付けは施設が群を選択するもの(無作為化ではない)のため対象にしない。
+// 該当する割り付けシートが無い場合(単群、割り付けなし、manualのみ)は何もしない。
 // ランダム化は同意取得〜適格性確認の直後(初回投与前)に行われるのが一般的なため、DSDTCは
 // dmにRFICDTC(同意取得日)があればその数日以内(0〜3日)、無ければ登録開始日から数日以内(0〜7日)とする。
-// 追加した行は既存のdsより前に置き、DSSEQを全体で振り直す(Rのadd_randomization_ds_rows()に対応)
-function addRandomizationDsRows(ds, dm, registrationStartDate) {
-  const randomizedUsubjidSet = new Set(dm.filter((r) => r.ARM && r.ARM !== "").map((r) => r.USUBJID));
+// DSSTDTCにはDSDTCと同じ日付(無作為化日)を入れる。
+// 追加した行は各被験者の既存のdsより前に置き、DSSEQを全体で振り直す(Rのadd_randomization_ds_rows()に対応)
+function addRandomizationDsRows(ds, dm, registrationStartDate, sheets, activeSheets) {
+  const randomizationAllocAliases = (sheets || [])
+    .filter((s) => s.category === "allocation" && (s.allocation || {}).allocation_method !== "manual")
+    .filter((s) => ((s.allocation || {}).groups || []).length > 0)
+    .map((s) => s.alias_name);
+  const randomizedUsubjidSet = new Set(
+    dm
+      .filter((r) => randomizationAllocAliases.some((a) => activeSheets[r.USUBJID] && activeSheets[r.USUBJID].has(a)))
+      .map((r) => r.USUBJID)
+  );
   if (randomizedUsubjidSet.size === 0) return ds;
 
   const dsColumns = new Set(Object.keys(ds[0] || {}));
@@ -535,19 +546,25 @@ function addRandomizationDsRows(ds, dm, registrationStartDate) {
       if (dsColumns.has("DSCAT")) row.DSCAT = "PROTOCOL MILESTONE";
       if (dsColumns.has("DSDECOD")) row.DSDECOD = "RANDOMIZED";
       if (dsColumns.has("DSTERM")) row.DSTERM = "RANDOMIZED";
-      if (dsColumns.has("DSDTC")) {
+      if (dsColumns.has("DSDTC") || dsColumns.has("DSSTDTC")) {
         const baseDateStr = hasRficdtc && dmRow.RFICDTC ? dmRow.RFICDTC : registrationStartDate;
         const offset = Math.floor(rng() * (maxOffset + 1));
         // RFICDTCが今日に近い被験者だと、オフセットを足した結果が未来日になり得るため、今日でクランプする
-        row.DSDTC = dateFromDays(Math.min(daysFromEpoch(baseDateStr) + offset, todayDays));
+        const randomizationDate = dateFromDays(Math.min(daysFromEpoch(baseDateStr) + offset, todayDays));
+        if (dsColumns.has("DSDTC")) row.DSDTC = randomizationDate;
+        if (dsColumns.has("DSSTDTC")) row.DSSTDTC = randomizationDate;
       }
       return row;
     });
 
   // DSSEQはUSUBJID・DSSTDTC・sheet_seq(シートの本来の並び順)の昇順で振る。RANDOMIZED行は
-  // DSSTDTC・sheet_seqのどちらも持たないため、sortDsForSeq()により各被験者の他の全行より
-  // 前に来る(無作為化は治療開始前のイベントのため)
-  let combined = sortDsForSeq([...randomizationRows, ...ds]);
+  // DSSTDTCを持つが、無作為化は治療開始前のイベントのため、各被験者の他の全行より前に置く
+  // (sortDsForSeq()で並べた後、USUBJIDごとにRANDOMIZED行を先頭にする。Array.prototype.sortは安定ソート)
+  const isRandomizationRow = (row) => row.DSTERM === "RANDOMIZED" && row.DSCAT === "PROTOCOL MILESTONE";
+  let combined = sortDsForSeq([...randomizationRows, ...ds]).sort((a, b) => {
+    if (a.USUBJID !== b.USUBJID) return a.USUBJID < b.USUBJID ? -1 : 1;
+    return (isRandomizationRow(b) ? 1 : 0) - (isRandomizationRow(a) ? 1 : 0);
+  });
   combined.forEach((row, i) => {
     row.DSSEQ = i + 1;
   });

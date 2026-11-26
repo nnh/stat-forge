@@ -903,6 +903,7 @@ check_ds_disposition <- function(ds, dsspid, suffix, fixed_value_checks_csv_path
 }
 check_ds_disposition(ds, "discon", "_1", fixed_value_checks_csv_path)
 check_ds_disposition(ds, "withdrawal", "_2", fixed_value_checks_csv_path)
+check_ds_disposition(ds, "allocation", "_3", fixed_value_checks_csv_path)
 
 # DD(死因)。EDC仕様上discon・withdrawalどちらのDSTERM=="DEATH"でも生成されうるため、
 # DDSPIDの値は問わずDDドメイン全体を対象にする(DDTESTCD/DDTEST/DDORRESの選択肢はどちらの
@@ -975,3 +976,33 @@ c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version
 # CMDECODが、CMTRTの入力欄の種類(drug型の固定コード・自由入力、ラジオボタン等)に応じて
 # 一般名が入っている、または空欄であることを確認する
 cm %>% check_cmdecod_by_field_type(json_path, who_drug_version = "2026 Sep 1")
+
+# DS(allocation)の無作為化(RANDOMIZED)のレコード(issue #47・#48)
+# 割付シートはallocation1(manual)とallocation2(block_randomization)の2つ。allocation2はsheet_groupsの
+# どこにも属さない(全被験者に表示される)ため、全被験者にRANDOMIZEDのレコードが1行ずつあること、
+# DSSTDTCがDSDTCと同じ日付(無作為化日)で入っていること、各被験者のDSで最初(DSSEQが最小)のレコードであることを確認する
+label <- "DS(allocation/RANDOMIZED)"
+tmp_ds <- ds %>% filter(DSSPID == "allocation" & DSTERM == "RANDOMIZED")
+tmp_ds %>% check_not_empty("レコード有無チェック", domain_name = label)
+if (!setequal(tmp_ds$USUBJID, dm$USUBJID) || any(duplicated(tmp_ds$USUBJID))) {
+  stop(str_c(
+    label, ": 被験者一致チェック: NG(RANDOMIZEDが無い被験者: ", length(setdiff(dm$USUBJID, tmp_ds$USUBJID)),
+    "名、重複: ", sum(duplicated(tmp_ds$USUBJID)), "件)"
+  ))
+}
+cat(label, ": 被験者一致チェック: OK(全", n_distinct(dm$USUBJID), "名に1行ずつ)\n", sep = "")
+tmp_ds %>% check_required_vars(c("DSDTC", "DSSTDTC"), domain_name = label)
+tmp_ds_ng <- tmp_ds %>% filter(DSDTC != DSSTDTC)
+if (nrow(tmp_ds_ng) > 0) {
+  stop(str_c(label, ": DSDTC・DSSTDTC一致チェック: NG(", nrow(tmp_ds_ng), "件。例: ", paste(head(tmp_ds_ng$USUBJID, 5), collapse = ", "), ")"))
+}
+cat(label, ": DSDTC・DSSTDTC一致チェック: OK(", nrow(tmp_ds), "件)\n", sep = "")
+tmp_ds_not_first <- ds %>%
+  group_by(USUBJID) %>%
+  filter(as.numeric(DSSEQ) == min(as.numeric(DSSEQ))) %>%
+  ungroup() %>%
+  filter(USUBJID %in% tmp_ds$USUBJID & DSTERM != "RANDOMIZED")
+if (nrow(tmp_ds_not_first) > 0) {
+  stop(str_c(label, ": 先頭レコードチェック: NG(RANDOMIZEDが最初のレコードでない被験者: ", nrow(tmp_ds_not_first), "名。例: ", paste(head(tmp_ds_not_first$USUBJID, 5), collapse = ", "), ")"))
+}
+cat(label, ": 先頭レコードチェック: OK(", nrow(tmp_ds), "名ともRANDOMIZEDがDSSEQ最小のレコード)\n", sep = "")

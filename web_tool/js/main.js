@@ -417,7 +417,7 @@ document.getElementById("generate-btn").addEventListener("click", async () => {
   });
   const deathDate = buildDeathDateTable(ae);
   ds = finalizeDsDisposition(ds, deathDate, cdiscVariableValues);
-  ds = addRandomizationDsRows(ds, dm, registrationStartDate);
+  ds = addRandomizationDsRows(ds, dm, registrationStartDate, edcSpec.sheets, dmResult.activeSheets);
   // 中止日判定は、直前に追加したRANDOMIZED行(中止ではない)が混ざらないよう、
   // add_randomization_ds_rows()より後に呼び出す
   const discontinuationDate = buildDiscontinuationDateTable(ds);
