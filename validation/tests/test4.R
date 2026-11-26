@@ -364,6 +364,29 @@ check_ec_fixed_drug(ec, "induction3_500", "_2", fixed_value_checks_csv_path)
 check_ec_fixed_drug(ec, "maint1", "_3", fixed_value_checks_csv_path)
 check_ec_fixed_drug(ec, "quizartinib1", "_4", fixed_value_checks_csv_path)
 
+# EC(ECTRT=="QUIZARTINIB HYDROCHLORIDE")の投与開始日(ECSTDTC)・投与終了日(ECENDTC)の必須チェック。
+# JSONの必須条件(validate_presence_if)は次のとおり。
+#   - induction2_300・induction3_500・quizartinib・consoli1_800/1000/1200・consoli2_1400:
+#     1ブロック目は常に必須、2ブロック目以降はECOCCURがYまたはNなら必須(=ECOCCURがY/Nの行は全て必須)
+#   - maint1: ECSTDTCは1ブロック目は常に必須、2ブロック目はECOCCURがYなら必須。ECENDTCは変数が無い(常に空欄)
+#     1ブロック目は被験者ごとにECSEQが最小の行とみなす
+ec_quizartinib <- ec %>% filter(ECTRT == "QUIZARTINIB HYDROCHLORIDE")
+for (ecspid in c("induction2_300", "induction3_500", "quizartinib1", "consoli1_800", "consoli1_1000", "consoli1_1200", "consoli2_1400")) {
+  tmp_ec <- ec_quizartinib %>% filter(ECSPID == ecspid & ECOCCUR %in% c("Y", "N"))
+  label <- str_c("EC(", ecspid, "/QUIZARTINIB)")
+  tmp_ec %>% check_not_empty("レコード有無チェック", domain_name = label)
+  tmp_ec %>% check_required_vars(c("ECSTDTC", "ECENDTC"), domain_name = label)
+}
+tmp_ec <- ec_quizartinib %>%
+  filter(ECSPID == "maint1") %>%
+  group_by(USUBJID) %>%
+  mutate(is_first_block = as.numeric(ECSEQ) == min(as.numeric(ECSEQ))) %>%
+  ungroup()
+tmp_ec %>% check_not_empty("レコード有無チェック", domain_name = "EC(maint1/QUIZARTINIB)")
+tmp_ec %>% filter(is_first_block) %>% check_required_vars("ECSTDTC", domain_name = "EC(maint1/QUIZARTINIB/1ブロック目)")
+tmp_ec %>% filter(!is_first_block & ECOCCUR == "Y") %>% check_required_vars("ECSTDTC", domain_name = "EC(maint1/QUIZARTINIB/2ブロック目/ECOCCUR==Y)")
+tmp_ec %>% check_blank_vars("ECENDTC", domain_name = "EC(maint1/QUIZARTINIB)")
+
 tmp_ec <- ec %>% filter(ECSPID == "induction3_500" & ECOCCUR == "")
 tmp_ec %>% check_required_vars(c("ECTRT", "ECSTDTC"), domain_name = "EC")
 "ECENDTC" %>% check_required_vars(tmp_ec, ., domain_name = "EC")

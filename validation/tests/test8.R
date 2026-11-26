@@ -285,13 +285,14 @@ if (length(only_in_rs) > 0 || length(only_in_raw_rs) > 0) {
 }
 cat("RS: 列名一致チェック: OK(", length(names(rs)), "列が並び順を除いて一致)\n", sep = "")
 
-# VISITNUM=100(Screening)のレコードについて、RSTESTCDごとに各列の値の入り方(全空欄/一部空欄/値あり)と
-# 値の種類を生成データ・実データで並べて表示する
+# VISITNUM=100(screening_100)・400(evaluation1_400)・600(evaluation1_600)・900(evaluation1_900)のレコードについて、VISITNUM・RSTESTCDごとに各列の値の入り方
+# (全空欄/一部空欄/値あり)と値の種類を生成データ・実データで並べて表示する
+rs_compare_visitnums <- c("100", "400", "600", "900")
 summarise_rs_value_pattern <- function(data) {
   data %>%
-    filter(VISITNUM == "100") %>%
-    pivot_longer(-RSTESTCD, names_to = "variable", values_to = "value") %>%
-    group_by(RSTESTCD, variable) %>%
+    filter(VISITNUM %in% rs_compare_visitnums) %>%
+    pivot_longer(-c(VISITNUM, RSTESTCD), names_to = "variable", values_to = "value") %>%
+    group_by(VISITNUM, RSTESTCD, variable) %>%
     summarise(
       pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
       n_values = n_distinct(value[value != ""]),
@@ -301,10 +302,10 @@ summarise_rs_value_pattern <- function(data) {
 }
 rs_value_pattern <- full_join(
   summarise_rs_value_pattern(rs), summarise_rs_value_pattern(raw_rs),
-  by = c("RSTESTCD", "variable"), suffix = c("_生成", "_実")
+  by = c("VISITNUM", "RSTESTCD", "variable"), suffix = c("_生成", "_実")
 ) %>%
   mutate(variable = factor(variable, levels = names(raw_rs))) %>%
-  arrange(RSTESTCD, variable)
+  arrange(as.numeric(VISITNUM), RSTESTCD, variable)
 rs_value_pattern %>%
   mutate(
     text_生成 = case_when(
@@ -318,24 +319,26 @@ rs_value_pattern %>%
       TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
     )
   ) %>%
-  with(cat(str_c("RS(VISITNUM=100/", RSTESTCD, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+  with(cat(str_c("RS(VISITNUM=", VISITNUM, "/", RSTESTCD, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
 
-# VISITNUM=100のレコードについて、RSTESTCDごとに各列が全空欄かどうかが生成データと実データで一致することを確認する
-rs_common_testcds <- intersect(
-  rs %>% filter(VISITNUM == "100") %>% pull(RSTESTCD),
-  raw_rs %>% filter(VISITNUM == "100") %>% pull(RSTESTCD)
-)
-rs_blank_pattern_ng <- rs_value_pattern %>%
-  filter(RSTESTCD %in% rs_common_testcds) %>%
-  filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
-if (nrow(rs_blank_pattern_ng) > 0) {
-  stop(str_c(
-    "RS(VISITNUM=100): 空欄パターン一致チェック: NG(",
-    paste(str_c(rs_blank_pattern_ng$RSTESTCD, "/", rs_blank_pattern_ng$variable, ": 生成=", rs_blank_pattern_ng$pattern_生成, "・実=", rs_blank_pattern_ng$pattern_実), collapse = ", "),
-    ")"
-  ))
+# VISITNUMごとに、RSTESTCDごとに各列が全空欄かどうかが生成データと実データで一致することを確認する
+for (visitnum in rs_compare_visitnums) {
+  rs_common_testcds <- intersect(
+    rs %>% filter(VISITNUM == visitnum) %>% pull(RSTESTCD),
+    raw_rs %>% filter(VISITNUM == visitnum) %>% pull(RSTESTCD)
+  )
+  rs_blank_pattern_ng <- rs_value_pattern %>%
+    filter(VISITNUM == visitnum & RSTESTCD %in% rs_common_testcds) %>%
+    filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+  if (nrow(rs_blank_pattern_ng) > 0) {
+    stop(str_c(
+      "RS(VISITNUM=", visitnum, "): 空欄パターン一致チェック: NG(",
+      paste(str_c(rs_blank_pattern_ng$RSTESTCD, "/", rs_blank_pattern_ng$variable, ": 生成=", rs_blank_pattern_ng$pattern_生成, "・実=", rs_blank_pattern_ng$pattern_実), collapse = ", "),
+      ")"
+    ))
+  }
+  cat("RS(VISITNUM=", visitnum, "): 空欄パターン一致チェック: OK(", paste(unique(rs_common_testcds), collapse = ", "), ")\n", sep = "")
 }
-cat("RS(VISITNUM=100): 空欄パターン一致チェック: OK(", paste(unique(rs_common_testcds), collapse = ", "), ")\n", sep = "")
 
 # 実データ(rawdata)のCM。生成データ(cm)との比較用
 raw_cm <- read_csv(
@@ -360,3 +363,579 @@ c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version
 # CMDECODが、CMTRTの入力欄の種類(drug型の固定コード・自由入力、ラジオボタン等)に応じて
 # 一般名が入っている、または空欄であることを確認する
 cm %>% check_cmdecod_by_field_type(json_path, who_drug_version = "2026 Sep 1")
+
+# VISITNUM=100(screening_100)・200(induction1_200)・300(induction2_300)・500(induction3_500)・700(hsct_700)・800(consoli1_800)のレコードについて、VISITNUM・CMTRTごとに各列の値の入り方
+# (全空欄/一部空欄/値あり)と値の種類を生成データ・実データで並べて表示する
+cm_compare_visitnums <- c("100", "200", "300", "500", "700", "800")
+summarise_cm_value_pattern <- function(data) {
+  data %>%
+    filter(VISITNUM %in% cm_compare_visitnums) %>%
+    pivot_longer(-c(VISITNUM, CMTRT), names_to = "variable", values_to = "value") %>%
+    group_by(VISITNUM, CMTRT, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+cm_value_pattern <- full_join(
+  summarise_cm_value_pattern(cm), summarise_cm_value_pattern(raw_cm),
+  by = c("VISITNUM", "CMTRT", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_cm))) %>%
+  arrange(as.numeric(VISITNUM), CMTRT, variable)
+cm_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("CM(VISITNUM=", VISITNUM, "/", CMTRT, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# VISITNUMごとに、CMTRTごとに各列が全空欄かどうかが生成データと実データで一致することを確認する
+for (visitnum in cm_compare_visitnums) {
+  cm_common_trts <- intersect(
+    cm %>% filter(VISITNUM == visitnum) %>% pull(CMTRT),
+    raw_cm %>% filter(VISITNUM == visitnum) %>% pull(CMTRT)
+  )
+  cm_blank_pattern_ng <- cm_value_pattern %>%
+    filter(VISITNUM == visitnum & CMTRT %in% cm_common_trts) %>%
+    filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+  if (nrow(cm_blank_pattern_ng) > 0) {
+    stop(str_c(
+      "CM(VISITNUM=", visitnum, "): 空欄パターン一致チェック: NG(",
+      paste(str_c(cm_blank_pattern_ng$CMTRT, "/", cm_blank_pattern_ng$variable, ": 生成=", cm_blank_pattern_ng$pattern_生成, "・実=", cm_blank_pattern_ng$pattern_実), collapse = ", "),
+      ")"
+    ))
+  }
+  cat("CM(VISITNUM=", visitnum, "): 空欄パターン一致チェック: OK(", paste(unique(cm_common_trts), collapse = ", "), ")\n", sep = "")
+}
+
+# LB
+# LBの定義(screening_100の入力欄・CDISC設定)はtest4と同一のため、個別のチェックはtest4で行い、ここでは実データとの比較のみ行う
+# 実データ(rawdata)のLB。生成データ(lb)との比較用
+raw_lb <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/LB.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# lbとraw_lbの列名が(並び順を問わず)一致することを確認する
+only_in_lb <- setdiff(names(lb), names(raw_lb))
+only_in_raw_lb <- setdiff(names(raw_lb), names(lb))
+if (length(only_in_lb) > 0 || length(only_in_raw_lb) > 0) {
+  stop(str_c(
+    "LB: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_lb) > 0) paste(only_in_lb, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_lb) > 0) paste(only_in_raw_lb, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("LB: 列名一致チェック: OK(", length(names(lb)), "列が並び順を除いて一致)\n", sep = "")
+
+# VISITNUM=100(Screening)のレコードについて、LBTESTCDごとに各列の値の入り方(全空欄/一部空欄/値あり)と
+# 値の種類を生成データ・実データで並べて表示する
+summarise_lb_value_pattern <- function(data) {
+  data %>%
+    filter(VISITNUM == "100") %>%
+    pivot_longer(-LBTESTCD, names_to = "variable", values_to = "value") %>%
+    group_by(LBTESTCD, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+lb_value_pattern <- full_join(
+  summarise_lb_value_pattern(lb), summarise_lb_value_pattern(raw_lb),
+  by = c("LBTESTCD", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_lb))) %>%
+  arrange(LBTESTCD, variable)
+lb_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("LB(VISITNUM=100/", LBTESTCD, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# VISITNUM=100のレコードについて、LBTESTCDごとに、実データに値がある列が生成データで全空欄になっていないことを確認する
+# (生成データは未実施(LBSTAT=NOT DONE)等の任意項目にも値が入るため、生成データのみ値がある場合はNGにしない)
+lb_common_testcds <- intersect(
+  lb %>% filter(VISITNUM == "100") %>% pull(LBTESTCD),
+  raw_lb %>% filter(VISITNUM == "100") %>% pull(LBTESTCD)
+)
+lb_blank_pattern_ng <- lb_value_pattern %>%
+  filter(LBTESTCD %in% lb_common_testcds) %>%
+  filter(pattern_生成 == "全空欄" & pattern_実 != "全空欄")
+if (nrow(lb_blank_pattern_ng) > 0) {
+  stop(str_c(
+    "LB(VISITNUM=100): 空欄パターン一致チェック: NG(",
+    paste(str_c(lb_blank_pattern_ng$LBTESTCD, "/", lb_blank_pattern_ng$variable, ": 生成=", lb_blank_pattern_ng$pattern_生成, "・実=", lb_blank_pattern_ng$pattern_実), collapse = ", "),
+    ")"
+  ))
+}
+cat("LB(VISITNUM=100): 空欄パターン一致チェック: OK(", paste(unique(lb_common_testcds), collapse = ", "), ")\n", sep = "")
+
+# LB(screening_100)で、STATがNOT DONEでない行に結果・検査日が入っていることを確認する
+# JSONの必須条件: 結果(LBORRES)はSTATが空欄なら必須(FL3TKDSRはFLT3-TKDが陽性の場合のみ)、検査日(LBDTC)は結果があれば必須
+# (NPM1MUTは試料種別(LBSPEC)もSTATが空欄なら必須)
+lb_flt3_tkd_positive_usubjid <- lb %>%
+  filter(LBSPID == "screening_100" & LBTESTCD == "FLT3_TKD" & LBORRES == "POSITIVE") %>%
+  pull(USUBJID)
+for (lbtestcd in c("WBC", "BLASTLE", "MYBLALE", "NPM1MUT", "FL3ITDSR", "FL3TKDSR", "CYEXAM")) {
+  tmp_lb_done <- lb %>% filter(LBSPID == "screening_100" & LBTESTCD == lbtestcd & LBSTAT != "NOT DONE")
+  if (lbtestcd == "FL3TKDSR") tmp_lb_done <- tmp_lb_done %>% filter(USUBJID %in% lb_flt3_tkd_positive_usubjid)
+  tmp_lb_done %>% check_required_vars(c("LBORRES", "LBDTC", if (lbtestcd == "NPM1MUT") "LBSPEC"), domain_name = str_c("LB(", lbtestcd, "/NOT DONE以外)"))
+}
+
+# VS
+# 実データ(rawdata)のVS。生成データ(vs)との比較用
+raw_vs <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/VS.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# vsとraw_vsの列名が(並び順を問わず)一致することを確認する
+only_in_vs <- setdiff(names(vs), names(raw_vs))
+only_in_raw_vs <- setdiff(names(raw_vs), names(vs))
+if (length(only_in_vs) > 0 || length(only_in_raw_vs) > 0) {
+  stop(str_c(
+    "VS: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_vs) > 0) paste(only_in_vs, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_vs) > 0) paste(only_in_raw_vs, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("VS: 列名一致チェック: OK(", length(names(vs)), "列が並び順を除いて一致)\n", sep = "")
+
+# VISITNUM=100(Screening)のレコードについて、VSTESTCDごとに各列の値の入り方(全空欄/一部空欄/値あり)と
+# 値の種類を生成データ・実データで並べて表示する
+summarise_vs_value_pattern <- function(data) {
+  data %>%
+    filter(VISITNUM == "100") %>%
+    pivot_longer(-VSTESTCD, names_to = "variable", values_to = "value") %>%
+    group_by(VSTESTCD, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+vs_value_pattern <- full_join(
+  summarise_vs_value_pattern(vs), summarise_vs_value_pattern(raw_vs),
+  by = c("VSTESTCD", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_vs))) %>%
+  arrange(VSTESTCD, variable)
+vs_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("VS(VISITNUM=100/", VSTESTCD, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# VISITNUM=100のレコードについて、VSTESTCDごとに、実データに値がある列が生成データで全空欄になっていないことを確認する
+# (生成データは未実施(VSSTAT=NOT DONE)等の任意項目にも値が入るため、生成データのみ値がある場合はNGにしない)
+vs_common_testcds <- intersect(
+  vs %>% filter(VISITNUM == "100") %>% pull(VSTESTCD),
+  raw_vs %>% filter(VISITNUM == "100") %>% pull(VSTESTCD)
+)
+vs_blank_pattern_ng <- vs_value_pattern %>%
+  filter(VSTESTCD %in% vs_common_testcds) %>%
+  filter(pattern_生成 == "全空欄" & pattern_実 != "全空欄")
+if (nrow(vs_blank_pattern_ng) > 0) {
+  stop(str_c(
+    "VS(VISITNUM=100): 空欄パターン一致チェック: NG(",
+    paste(str_c(vs_blank_pattern_ng$VSTESTCD, "/", vs_blank_pattern_ng$variable, ": 生成=", vs_blank_pattern_ng$pattern_生成, "・実=", vs_blank_pattern_ng$pattern_実), collapse = ", "),
+    ")"
+  ))
+}
+cat("VS(VISITNUM=100): 空欄パターン一致チェック: OK(", paste(unique(vs_common_testcds), collapse = ", "), ")\n", sep = "")
+
+# VS(screening_100)で、STATがNOT DONEでない行に結果・検査日が入っていることを確認する
+# JSONの必須条件: 結果(VSORRES)はSTATが空欄なら必須、検査日(VSDTC)は結果があれば必須
+for (vstestcd in c("HEIGHT", "WEIGHT")) {
+  vs %>%
+    filter(VSSPID == "screening_100" & VSTESTCD == vstestcd & VSSTAT != "NOT DONE") %>%
+    check_required_vars(c("VSORRES", "VSDTC"), domain_name = str_c("VS(", vstestcd, "/NOT DONE以外)"))
+}
+
+# FA
+# 実データ(rawdata)のFA。生成データ(fa)との比較用
+raw_fa <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/FA.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# faとraw_faの列名が(並び順を問わず)一致することを確認する
+only_in_fa <- setdiff(names(fa), names(raw_fa))
+only_in_raw_fa <- setdiff(names(raw_fa), names(fa))
+if (length(only_in_fa) > 0 || length(only_in_raw_fa) > 0) {
+  stop(str_c(
+    "FA: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_fa) > 0) paste(only_in_fa, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_fa) > 0) paste(only_in_raw_fa, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("FA: 列名一致チェック: OK(", length(names(fa)), "列が並び順を除いて一致)\n", sep = "")
+
+# VISITNUM=100(screening_100)・200(induction1_200)・300(induction2_300)・500(induction3_500)・800(consoli1_800)のレコードについて、VISITNUM・FATESTCD・FAOBJごとに各列の値の入り方
+# (全空欄/一部空欄/値あり)と値の種類を生成データ・実データで並べて表示する
+fa_compare_visitnums <- c("100", "200", "300", "500", "800")
+# 実データの例数が少なく、回答によって全空欄になる列があるVISITNUM。生成データのみ値がある場合はNGにしない
+fa_generated_only_allowed_visitnums <- c("500", "800")
+summarise_fa_value_pattern <- function(data) {
+  data %>%
+    filter(VISITNUM %in% fa_compare_visitnums) %>%
+    pivot_longer(-c(VISITNUM, FATESTCD, FAOBJ), names_to = "variable", values_to = "value") %>%
+    group_by(VISITNUM, FATESTCD, FAOBJ, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+fa_value_pattern <- full_join(
+  summarise_fa_value_pattern(fa), summarise_fa_value_pattern(raw_fa),
+  by = c("VISITNUM", "FATESTCD", "FAOBJ", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_fa))) %>%
+  arrange(as.numeric(VISITNUM), FATESTCD, FAOBJ, variable)
+fa_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("FA(VISITNUM=", VISITNUM, "/", FATESTCD, "/", FAOBJ, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# VISITNUMごとに、FATESTCD・FAOBJごとに各列が全空欄かどうかが生成データと実データで一致することを確認する
+# (fa_generated_only_allowed_visitnumsのVISITNUMは、実データに値がある列が生成データで全空欄になっていないことだけを確認する)
+for (visitnum in fa_compare_visitnums) {
+  fa_common_keys <- intersect(
+    fa %>% filter(VISITNUM == visitnum) %>% transmute(key = str_c(FATESTCD, "/", FAOBJ)) %>% pull(key),
+    raw_fa %>% filter(VISITNUM == visitnum) %>% transmute(key = str_c(FATESTCD, "/", FAOBJ)) %>% pull(key)
+  )
+  fa_blank_pattern_ng <- fa_value_pattern %>%
+    filter(VISITNUM == visitnum & str_c(FATESTCD, "/", FAOBJ) %in% fa_common_keys)
+  if (visitnum %in% fa_generated_only_allowed_visitnums) {
+    fa_blank_pattern_ng <- fa_blank_pattern_ng %>% filter(pattern_生成 == "全空欄" & pattern_実 != "全空欄")
+  } else {
+    fa_blank_pattern_ng <- fa_blank_pattern_ng %>% filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+  }
+  if (nrow(fa_blank_pattern_ng) > 0) {
+    stop(str_c(
+      "FA(VISITNUM=", visitnum, "): 空欄パターン一致チェック: NG(",
+      paste(str_c(fa_blank_pattern_ng$FATESTCD, "/", fa_blank_pattern_ng$FAOBJ, "/", fa_blank_pattern_ng$variable, ": 生成=", fa_blank_pattern_ng$pattern_生成, "・実=", fa_blank_pattern_ng$pattern_実), collapse = ", "),
+      ")"
+    ))
+  }
+  cat("FA(VISITNUM=", visitnum, "): 空欄パターン一致チェック: OK(", length(unique(fa_common_keys)), "項目)\n", sep = "")
+}
+
+# MI
+# 実データ(rawdata)のMI。生成データ(mi)との比較用
+raw_mi <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/MI.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# miとraw_miの列名が(並び順を問わず)一致することを確認する
+only_in_mi <- setdiff(names(mi), names(raw_mi))
+only_in_raw_mi <- setdiff(names(raw_mi), names(mi))
+if (length(only_in_mi) > 0 || length(only_in_raw_mi) > 0) {
+  stop(str_c(
+    "MI: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_mi) > 0) paste(only_in_mi, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_mi) > 0) paste(only_in_raw_mi, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("MI: 列名一致チェック: OK(", length(names(mi)), "列が並び順を除いて一致)\n", sep = "")
+
+# VISITNUM=100(Screening)のレコードについて、MITESTCDごとに各列の値の入り方(全空欄/一部空欄/値あり)と
+# 値の種類を生成データ・実データで並べて表示する
+summarise_mi_value_pattern <- function(data) {
+  data %>%
+    filter(VISITNUM == "100") %>%
+    pivot_longer(-MITESTCD, names_to = "variable", values_to = "value") %>%
+    group_by(MITESTCD, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+mi_value_pattern <- full_join(
+  summarise_mi_value_pattern(mi), summarise_mi_value_pattern(raw_mi),
+  by = c("MITESTCD", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_mi))) %>%
+  arrange(MITESTCD, variable)
+mi_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("MI(VISITNUM=100/", MITESTCD, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# VISITNUM=100のレコードについて、MITESTCDごとに各列が全空欄かどうかが生成データと実データで一致することを確認する
+mi_common_testcds <- intersect(
+  mi %>% filter(VISITNUM == "100") %>% pull(MITESTCD),
+  raw_mi %>% filter(VISITNUM == "100") %>% pull(MITESTCD)
+)
+mi_blank_pattern_ng <- mi_value_pattern %>%
+  filter(MITESTCD %in% mi_common_testcds) %>%
+  filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+if (nrow(mi_blank_pattern_ng) > 0) {
+  stop(str_c(
+    "MI(VISITNUM=100): 空欄パターン一致チェック: NG(",
+    paste(str_c(mi_blank_pattern_ng$MITESTCD, "/", mi_blank_pattern_ng$variable, ": 生成=", mi_blank_pattern_ng$pattern_生成, "・実=", mi_blank_pattern_ng$pattern_実), collapse = ", "),
+    ")"
+  ))
+}
+cat("MI(VISITNUM=100): 空欄パターン一致チェック: OK(", paste(unique(mi_common_testcds), collapse = ", "), ")\n", sep = "")
+
+# EC
+# 実データ(rawdata)のEC。生成データ(ec)との比較用
+raw_ec <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/EC.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# ecとraw_ecの列名が(並び順を問わず)一致することを確認する
+only_in_ec <- setdiff(names(ec), names(raw_ec))
+only_in_raw_ec <- setdiff(names(raw_ec), names(ec))
+if (length(only_in_ec) > 0 || length(only_in_raw_ec) > 0) {
+  stop(str_c(
+    "EC: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_ec) > 0) paste(only_in_ec, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_ec) > 0) paste(only_in_raw_ec, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("EC: 列名一致チェック: OK(", length(names(ec)), "列が並び順を除いて一致)\n", sep = "")
+
+# VISITNUM=300(induction2_300)・500(induction3_500)・800(consoli1_800)のレコードについて、VISITNUM・ECTRTごとに各列の値の入り方
+# (全空欄/一部空欄/値あり)と値の種類を生成データ・実データで並べて表示する
+ec_compare_visitnums <- c("300", "500", "800")
+summarise_ec_value_pattern <- function(data) {
+  data %>%
+    filter(VISITNUM %in% ec_compare_visitnums) %>%
+    pivot_longer(-c(VISITNUM, ECTRT), names_to = "variable", values_to = "value") %>%
+    group_by(VISITNUM, ECTRT, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+ec_value_pattern <- full_join(
+  summarise_ec_value_pattern(ec), summarise_ec_value_pattern(raw_ec),
+  by = c("VISITNUM", "ECTRT", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_ec))) %>%
+  arrange(as.numeric(VISITNUM), ECTRT, variable)
+ec_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("EC(VISITNUM=", VISITNUM, "/", ECTRT, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# VISITNUMごとに、ECTRTごとに各列が全空欄かどうかが生成データと実データで一致することを確認する
+for (visitnum in ec_compare_visitnums) {
+  ec_common_trts <- intersect(
+    ec %>% filter(VISITNUM == visitnum) %>% pull(ECTRT),
+    raw_ec %>% filter(VISITNUM == visitnum) %>% pull(ECTRT)
+  )
+  ec_blank_pattern_ng <- ec_value_pattern %>%
+    filter(VISITNUM == visitnum & ECTRT %in% ec_common_trts) %>%
+    filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+  if (nrow(ec_blank_pattern_ng) > 0) {
+    stop(str_c(
+      "EC(VISITNUM=", visitnum, "): 空欄パターン一致チェック: NG(",
+      paste(str_c(ec_blank_pattern_ng$ECTRT, "/", ec_blank_pattern_ng$variable, ": 生成=", ec_blank_pattern_ng$pattern_生成, "・実=", ec_blank_pattern_ng$pattern_実), collapse = ", "),
+      ")"
+    ))
+  }
+  cat("EC(VISITNUM=", visitnum, "): 空欄パターン一致チェック: OK(", paste(unique(ec_common_trts), collapse = ", "), ")\n", sep = "")
+}
+
+# PR
+# 実データ(rawdata)のPR。生成データ(pr)との比較用
+raw_pr <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/PR.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# prとraw_prの列名が(並び順を問わず)一致することを確認する
+only_in_pr <- setdiff(names(pr), names(raw_pr))
+only_in_raw_pr <- setdiff(names(raw_pr), names(pr))
+if (length(only_in_pr) > 0 || length(only_in_raw_pr) > 0) {
+  stop(str_c(
+    "PR: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_pr) > 0) paste(only_in_pr, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_pr) > 0) paste(only_in_raw_pr, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("PR: 列名一致チェック: OK(", length(names(pr)), "列が並び順を除いて一致)\n", sep = "")
+
+# PR(VISITNUM=700)
+# VISITNUM=700(hsct_700)のレコードについて、PRTRTごとに各列の値の入り方(全空欄/一部空欄/値あり)と
+# 値の種類を生成データ・実データで並べて表示する
+summarise_pr_value_pattern_700 <- function(data) {
+  data %>%
+    filter(VISITNUM == "700") %>%
+    pivot_longer(-PRTRT, names_to = "variable", values_to = "value") %>%
+    group_by(PRTRT, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+pr_value_pattern_700 <- full_join(
+  summarise_pr_value_pattern_700(pr), summarise_pr_value_pattern_700(raw_pr),
+  by = c("PRTRT", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_pr))) %>%
+  arrange(PRTRT, variable)
+pr_value_pattern_700 %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("PR(VISITNUM=700/", PRTRT, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# VISITNUM=700のレコードについて、PRTRTごとに各列が全空欄かどうかが生成データと実データで一致することを確認する
+pr_common_trts_700 <- intersect(
+  pr %>% filter(VISITNUM == "700") %>% pull(PRTRT),
+  raw_pr %>% filter(VISITNUM == "700") %>% pull(PRTRT)
+)
+pr_blank_pattern_ng_700 <- pr_value_pattern_700 %>%
+  filter(PRTRT %in% pr_common_trts_700) %>%
+  filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+if (nrow(pr_blank_pattern_ng_700) > 0) {
+  stop(str_c(
+    "PR(VISITNUM=700): 空欄パターン一致チェック: NG(",
+    paste(str_c(pr_blank_pattern_ng_700$PRTRT, "/", pr_blank_pattern_ng_700$variable, ": 生成=", pr_blank_pattern_ng_700$pattern_生成, "・実=", pr_blank_pattern_ng_700$pattern_実), collapse = ", "),
+    ")"
+  ))
+}
+cat("PR(VISITNUM=700): 空欄パターン一致チェック: OK(", paste(unique(pr_common_trts_700), collapse = ", "), ")\n", sep = "")
+
+# DS
+# 実データ(rawdata)のDS。生成データ(ds)との比較用
+raw_ds <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/DS.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# dsとraw_dsの列名が(並び順を問わず)一致することを確認する
+only_in_ds <- setdiff(names(ds), names(raw_ds))
+only_in_raw_ds <- setdiff(names(raw_ds), names(ds))
+if (length(only_in_ds) > 0 || length(only_in_raw_ds) > 0) {
+  stop(str_c(
+    "DS: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_ds) > 0) paste(only_in_ds, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_ds) > 0) paste(only_in_raw_ds, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("DS: 列名一致チェック: OK(", length(names(ds)), "列が並び順を除いて一致)\n", sep = "")
+
+# DS(discon・withdrawal)
+# DSSPIDがdiscon(試験治療の中止・完了報告)・withdrawal(試験の中止・完了報告)のレコードについて、DSSPIDごとに
+# 各列の値の入り方(全空欄/一部空欄/値あり)と値の種類を生成データ・実データで並べて表示する
+# (DSTERMは種類が多く実データに無いものもあるため、シート全体で集計する)
+ds_compare_spids <- c("discon", "withdrawal")
+summarise_ds_value_pattern <- function(data) {
+  data %>%
+    filter(DSSPID %in% ds_compare_spids) %>%
+    pivot_longer(-DSSPID, names_to = "variable", values_to = "value") %>%
+    group_by(DSSPID, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+ds_value_pattern <- full_join(
+  summarise_ds_value_pattern(ds), summarise_ds_value_pattern(raw_ds),
+  by = c("DSSPID", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(DSSPID = factor(DSSPID, levels = ds_compare_spids), variable = factor(variable, levels = names(raw_ds))) %>%
+  arrange(DSSPID, variable)
+ds_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("DS(", DSSPID, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# DSSPIDごとに、各列が全空欄かどうかが生成データと実データで一致することを確認する
+for (dsspid in ds_compare_spids) {
+  ds_blank_pattern_ng <- ds_value_pattern %>%
+    filter(DSSPID == dsspid & !is.na(pattern_生成) & !is.na(pattern_実)) %>%
+    filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+  if (nrow(ds_blank_pattern_ng) > 0) {
+    stop(str_c(
+      "DS(", dsspid, "): 空欄パターン一致チェック: NG(",
+      paste(str_c(ds_blank_pattern_ng$variable, ": 生成=", ds_blank_pattern_ng$pattern_生成, "・実=", ds_blank_pattern_ng$pattern_実), collapse = ", "),
+      ")"
+    ))
+  }
+  cat("DS(", dsspid, "): 空欄パターン一致チェック: OK\n", sep = "")
+}
