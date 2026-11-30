@@ -1,7 +1,7 @@
 // 画面操作の配線: JSONアップロード -> 設定入力 -> 生成 -> プレビュー/ダウンロード
 
 const APP_VERSION = "1.4";
-const APP_BUILD_DATE = "2026-11-11";
+const APP_BUILD_DATE = "2026-11-30";
 document.getElementById("app-version").textContent = `v${APP_VERSION} (${APP_BUILD_DATE})`;
 
 let edcSpec = null;
@@ -257,7 +257,8 @@ function handleFile(file) {
       const dfCdisc = buildDfCdisc(edcSpec);
       const validatorTable = buildValidatorTable(edcSpec.sheets);
       const fieldReferenceTable = buildFieldReferenceTable(edcSpec.sheets);
-      const constraints = buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable);
+      const flipFlopTable = buildFlipFlopTable(edcSpec.sheets);
+      const constraints = buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable, flipFlopTable);
       presenceConditions = constraints.presenceConditions;
       ageBounds = constraints.ageBounds;
       requiredVars = constraints.requiredVars;
@@ -416,7 +417,7 @@ document.getElementById("generate-btn").addEventListener("click", async () => {
   });
   const deathDate = buildDeathDateTable(ae);
   ds = finalizeDsDisposition(ds, deathDate, cdiscVariableValues);
-  ds = addRandomizationDsRows(ds, dm, registrationStartDate);
+  ds = addRandomizationDsRows(ds, dm, registrationStartDate, edcSpec.sheets, dmResult.activeSheets);
   // 中止日判定は、直前に追加したRANDOMIZED行(中止ではない)が混ざらないよう、
   // add_randomization_ds_rows()より後に呼び出す
   const discontinuationDate = buildDiscontinuationDateTable(ds);
@@ -425,7 +426,7 @@ document.getElementById("generate-btn").addEventListener("click", async () => {
   // 稀に中止日がRFSTDTC(症例登録日)より前になる、という時系列上ありえない矛盾が生じることがある
   // (RFSTDTCを参照する他ドメイン(例: CEのCEDTC)で「中止日超過」として検出される)。
   // ここで、RFSTDTC(・その前提であるべきRFICDTC)が中止日を超えている被験者だけ、
-  // 中止日以前になるよう遡って補正する(Rのload_edc_spec.Rの同様の対応に対応)
+  // 中止日以前になるよう遡って補正する
   if (dm[0] && "RFSTDTC" in dm[0]) {
     const disconByUsubjid = {};
     discontinuationDate.forEach((r) => {
@@ -507,6 +508,7 @@ document.getElementById("generate-btn").addEventListener("click", async () => {
     otherDomains.DD = dropEmptyDomainRows(otherDomains.DD, ddGatedVars);
   }
   // AE報告と同じ行として生成したリンク先ブロック(例: FA)を、対応するドメインにマージする
+  dropEmptyLinkedRows(aeLinkedDomains, presenceConditions);
   mergeLinkedDomains(otherDomains, aeLinkedDomains);
   // *DOSE項目を、TRT(例: CMTRT/PRTRT)ごとの数値バリデーション(min/max)に基づいたそれらしい
   // 数値に置き換える(*TRT列を持たないドメインやTRTごとの範囲が未定義の場合は無処理)
@@ -522,7 +524,7 @@ document.getElementById("generate-btn").addEventListener("click", async () => {
   renderOtherDomainPreviews(otherDomains);
 
   // alias_name/label/sheet_seqは他ドメイン生成時の突き合わせキーやDSSEQ並び替えに使うため
-  // ここまで保持していたが、最終出力には不要なので取り除く(Rのload_edc_spec.Rでの同様の処理に対応)
+  // ここまで保持していたが、最終出力には不要なので取り除く
   ds = ds.map((row) => {
     const { alias_name, label, sheet_seq, ...rest } = row;
     return rest;

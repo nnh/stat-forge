@@ -60,7 +60,8 @@ function generateAndWriteCsvs(edcSpec, seedValue, outDir) {
   const dfCdisc = buildDfCdisc(edcSpec);
   const validatorTable = buildValidatorTable(edcSpec.sheets);
   const fieldReferenceTable = buildFieldReferenceTable(edcSpec.sheets);
-  const constraints = buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable);
+  const flipFlopTable = buildFlipFlopTable(edcSpec.sheets);
+  const constraints = buildGenerationConstraints(validatorTable, dfCdisc, fieldReferenceTable, flipFlopTable);
   const { presenceConditions, ageBounds, requiredVarInstances, numericBounds, fieldNumericBounds, fieldRefBounds, dateRefBounds } = constraints;
   attachIsRequired(cdiscVariableValues, requiredVarInstances);
 
@@ -105,7 +106,7 @@ function generateAndWriteCsvs(edcSpec, seedValue, outDir) {
   ds = populateDsDomain(ds, cdiscVariableValues, registrationStartDate, meddraData, presenceConditions, numericBounds, fieldRefBounds, dateRefBounds);
   const deathDate = buildDeathDateTable(ae);
   ds = finalizeDsDisposition(ds, deathDate, cdiscVariableValues);
-  ds = addRandomizationDsRows(ds, dm, registrationStartDate);
+  ds = addRandomizationDsRows(ds, dm, registrationStartDate, edcSpec.sheets, dmResult.activeSheets);
   const discontinuationDate = buildDiscontinuationDateTable(ds);
 
   const activeSheetTable = buildActiveSheetTable(dmResult.activeSheets);
@@ -128,6 +129,7 @@ function generateAndWriteCsvs(edcSpec, seedValue, outDir) {
     const ddGatedVars = [...new Set(presenceConditions.filter((pc) => pc.cdisc_variable in (otherDomains.DD[0] || {})).map((pc) => pc.cdisc_variable))];
     otherDomains.DD = dropEmptyDomainRows(otherDomains.DD, ddGatedVars);
   }
+  dropEmptyLinkedRows(aeLinkedDomains, presenceConditions);
   mergeLinkedDomains(otherDomains, aeLinkedDomains);
   Object.keys(otherDomains).forEach((prefix) => {
     otherDomains[prefix] = sortBySeq(otherDomains[prefix], prefix);

@@ -3,51 +3,36 @@ library(here)
 # check_cm_cmtrt/check_tr_tu_dtc等の特別チェック・run_full_validationの呼び出しを含め、
 # 比較元(生成データ)にWebツールが生成したCSV(dummy_data.zip展開後)を使う。
 #
-# 事前準備: dm_web_csv_path・ae_web_csv_path・ds_web_csv_path・other_domains_web_csv_dir
-# (test_config.R)を、Webツールでfortest1用JSONを読み込んで生成し「ZIPで一括ダウンロード」した
-# dummy_data.zipの展開先に設定しておくこと。json_pathは下記でfortest1用に固定しているため、
-# test_config.R側の値(他テストと切り替えて使われる)を書き換える必要はない
+# 事前準備: Webツールでfortest1用JSONを読み込んで生成し「ZIPで一括ダウンロード」した
+# dummy_data.zipを、ダウンロードフォルダのdummy_dataに展開しておくこと
 rm(list = ls())
-source(here("resolve_os_path.R"))
+source(here("config.R"))
 
-# このファイル固定のjson_path。test_config.R側のjson_pathは他テストとの切り替えで
-# 意図せず別のJSONを指したままになりうる(実際に誤検知の原因になったため)、ここで固定する
-json_path <- resolve_os_path(
-  "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/json/fortest1_260826_1112.json",
-  "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test1\\json\\fortest1_260826_1112.json"
-)
+# このファイル固定のjson_path
+json_path <- file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/json/fortest1_260826_1112.json")
 
 # check_value_equals(固定値チェック)用のCSV設定ファイルのパス。内容(チェックしたい固定値)は
-# 試験ごとに異なるため、test_config.R(共通)ではなくここで指定する。リポジトリ外の任意の場所でよい
-fixed_value_checks_csv_path <- resolve_os_path(
-  "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/fixed_value_checks_test1.csv",
-  "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test1\\fixed_value_checks_test1.csv"
-)
+# 試験ごとに異なるため、ここで指定する。リポジトリ外の任意の場所でよい
+fixed_value_checks_csv_path <- file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/fixed_value_checks_test1.csv")
 
-source(here("test_config.R"))
-# test_config.Rはjson_path(他テストとの切り替え用)も定義するが、このファイルは上で固定した
-# json_pathを優先して使うため、test_config.R側の値で上書きしないよう再度設定し直す
-json_path <- resolve_os_path(
-  "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/json/fortest1_260826_1112.json",
-  "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test1\\json\\fortest1_260826_1112.json"
-)
-source(here("tools/validate_common.R"))
+# Webツールの「ZIPで一括ダウンロード」(dummy_data.zip)を、ダウンロードフォルダに展開したフォルダ
+other_domains_web_csv_dir <- fs::path_home("Downloads", "dummy_data")
+dm_web_csv_path <- file.path(other_domains_web_csv_dir, "DM_dummy.csv")
+ae_web_csv_path <- file.path(other_domains_web_csv_dir, "AE_dummy.csv")
+ds_web_csv_path <- file.path(other_domains_web_csv_dir, "DS_dummy.csv")
+source(here("lib/validate_common.R"))
 
-# cdisc_variable_values・registration_nはEDC仕様(JSON)由来で被験者データには依存しないため、
-# R側でload_edc_spec()を実行して取得する(このとき同時に生成されるR版のae/dm/ds/other_domains・
-# discontinuation_dateは、このあと全てWeb版CSVの内容で上書きするため使わない)
-source(here("load_edc_spec.R"))
-load_edc_spec(json_path)
+# cdisc_variable_values(run_full_validation・特別チェックで使う選択肢・field_typeの定義)は
+# EDC仕様(JSON)由来で被験者データには依存しないため、JSONから直接作る
+source(here("lib/build_cdisc_variable_values.R"))
+edc_spec <- jsonlite::read_json(json_path)
+cdisc_variable_values <- build_cdisc_variable_values(edc_spec, edc_spec[["sheets"]])[["cdisc_variable_values"]]
 
-# R版(正しいjson_pathから生成)のSTUDYIDを、Web版CSVとの整合性チェックの期待値として控えておく。
-# STUDYID文字列をここに直接書きたくないため、json_pathから実際に生成した値を使う
-expected_studyid <- dm[["STUDYID"]][1]
+# Web版CSVとの整合性チェック(json_pathの設定間違いの検知)用のSTUDYID期待値。
+# STUDYID文字列をここに直接書きたくないため、Web版(main.js)と同じくEDC仕様JSONのname(試験名)+"_dummy"から作る
+expected_studyid <- str_c(edc_spec[["name"]], "_dummy")
 
-rm(dm)
-rm(ae)
-rm(ds)
-rm(other_domains)
-# 被験者データ(ae/dm/ds/other_domains)をWebツールが生成したCSVで上書きする
+# 被験者データ(ae/dm/ds/other_domains)をWebツールが生成したCSVから読み込む
 dm <- read_csv(dm_web_csv_path, col_types = cols(.default = "c"), na = character(0))
 ae <- read_csv(ae_web_csv_path, col_types = cols(.default = "c"), na = character(0))
 ds <- read_csv(ds_web_csv_path, col_types = cols(.default = "c"), na = character(0))
@@ -61,7 +46,7 @@ facilities <- other_domains[["facilities"]]
 other_domains <- other_domains[setdiff(names(other_domains), c("DM", "AE", "DS", "facilities"))]
 
 # json_pathの設定間違い(意図しない試験のJSONを指している)を、CSVの中身からも検知できるよう、
-# 全ドメインのSTUDYIDがR版(正しいjson_path)のものと一致することを確認する
+# 全ドメインのSTUDYIDがjson_pathのEDC仕様JSONから作った期待値と一致することを確認する
 dm %>% check_studyid_matches(expected_studyid, domain_name = "DM")
 ae %>% check_studyid_matches(expected_studyid, domain_name = "AE")
 ds %>% check_studyid_matches(expected_studyid, domain_name = "DS")
@@ -71,19 +56,18 @@ for (prefix in names(other_domains)) {
 
 registration_n <- nrow(dm)
 # discontinuation_dateは被験者ごとの中止日という「その乱数シードでの生成結果」に依存する値のため、
-# Web版自身のdsから作り直す(R版のdiscontinuation_dateをそのまま使うと、対応するUSUBJIDの
-# 中止日が互いに無関係な値になり誤検知するため)
+# Web版自身のdsから作る
 discontinuation_date <- build_discontinuation_date_table(ds)
 
 # 比較に不要な中間オブジェクトが環境に残らないよう、それら以外は削除する
 # (source()より前に行うこと。後だと読み込んだ関数まで削除されてしまう)
 rm(list = setdiff(ls(), c("ae", "dm", "ds", "other_domains", "facilities", "cdisc_variable_values", "registration_n", "json_path", "discontinuation_date", "fixed_value_checks_csv_path")))
 
-source(here("tools/validate_common.R"))
+source(here("lib/validate_common.R"))
 
 # ここから下の共通処理(CM/TR特別チェック・run_full_validation呼び出し・ドメイン名一覧の確認)は
-# validate_test1_shared.Rにまとめてある
-source(here("tools/validate_test1_shared.R"))
+# lib/test1_checks.Rにまとめてある
+source(here("lib/test1_checks.R"))
 rm(generated_datasets)
 # 値必須・空欄・日付チェックで繰り返し参照するドメインを短い変数名に控えておく(タイプ量を減らすため)。
 # cmはgrDevicesパッケージの関数名と同じだが、ここで代入することでローカル変数が優先される(shadow)
@@ -551,3 +535,115 @@ names(other_domains) <- toupper(names(other_domains))
 #compare_domain_by_index(other_domains, datasets, 9, exclude = special_domain_names)
 #compare_domain_by_index(other_domains, datasets, 10, exclude = special_domain_names)
 # compare_domain_by_index(generated_datasets, datasets, 13, exclude = special_domain_names)
+
+# 実データ(rawdata)のMH。生成データとの比較用
+raw_mh <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/rawdata/MH.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+test1 <- mh %>% filter(MHSPID == "registration")
+test2 <- raw_mh %>% filter(MHSPID == "registration")
+# mhとraw_mhの列名が(並び順を問わず)一致することを確認する
+only_in_mh <- setdiff(names(mh), names(raw_mh))
+only_in_raw_mh <- setdiff(names(raw_mh), names(mh))
+if (length(only_in_mh) > 0 || length(only_in_raw_mh) > 0) {
+  stop(str_c(
+    "MH: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_mh) > 0) paste(only_in_mh, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_mh) > 0) paste(only_in_raw_mh, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("MH: 列名一致チェック: OK(", length(names(mh)), "列が並び順を除いて一致)\n", sep = "")
+
+# MHSPIDごとに、各列の値の入り方(全空欄/一部空欄/値あり)と値の種類を生成データ・実データで並べて表示する
+summarise_value_pattern <- function(data) {
+  data %>%
+    pivot_longer(-MHSPID, names_to = "variable", values_to = "value") %>%
+    group_by(MHSPID, variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+mh_value_pattern <- full_join(
+  summarise_value_pattern(mh), summarise_value_pattern(raw_mh),
+  by = c("MHSPID", "variable"), suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_mh))) %>%
+  arrange(MHSPID, variable)
+mh_value_pattern %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("MH(", MHSPID, ") ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# MHSPIDごとに、各列が全空欄かどうかが生成データと実データで一致することを確認する
+mh_blank_pattern_ng <- mh_value_pattern %>%
+  filter(MHSPID %in% intersect(mh$MHSPID, raw_mh$MHSPID)) %>%
+  filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+if (nrow(mh_blank_pattern_ng) > 0) {
+  stop(str_c(
+    "MH: 空欄パターン一致チェック: NG(",
+    paste(str_c(mh_blank_pattern_ng$MHSPID, "/", mh_blank_pattern_ng$variable, ": 生成=", mh_blank_pattern_ng$pattern_生成, "・実=", mh_blank_pattern_ng$pattern_実), collapse = ", "),
+    ")"
+  ))
+}
+cat("MH: 空欄パターン一致チェック: OK(", paste(intersect(mh$MHSPID, raw_mh$MHSPID), collapse = ", "), ")\n", sep = "")
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")
+
+# 実データ(rawdata)の各ドメイン(MH・CMは個別に比較するため除く)について、生成データと列名が
+# (並び順を問わず)一致することを確認する。CO・RELRECは生成対象外のため除く
+raw_compare_datasets <- c(list(AE = ae, DM = dm, DS = ds), other_domains)
+names(raw_compare_datasets) <- toupper(names(raw_compare_datasets))
+for (domain in c("AE", "CE", "DM", "DS", "EC", "FA", "LB", "PE", "PR", "QS", "RS", "SC", "TR", "TU")) {
+  generated <- raw_compare_datasets[[domain]]
+  raw <- read_csv(
+    file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/rawdata", str_c(domain, ".csv")),
+    col_types = cols(.default = "c"), na = character(0)
+  )
+  only_in_generated <- setdiff(names(generated), names(raw))
+  only_in_raw <- setdiff(names(raw), names(generated))
+  if (length(only_in_generated) > 0 || length(only_in_raw) > 0) {
+    stop(str_c(
+      domain, ": 列名一致チェック: NG(生成データのみ: ", if (length(only_in_generated) > 0) paste(only_in_generated, collapse = ", ") else "(なし)",
+      " / 実データのみ: ", if (length(only_in_raw) > 0) paste(only_in_raw, collapse = ", ") else "(なし)", ")"
+    ))
+  }
+  cat(domain, ": 列名一致チェック: OK(", length(names(generated)), "列が並び順を除いて一致)\n", sep = "")
+}
+
+# 実データ(rawdata)のCM。生成データ(cm)との比較用
+raw_cm <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/rawdata/CM.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# cmとraw_cmの列名が(並び順を問わず)一致することを確認する
+only_in_cm <- setdiff(names(cm), names(raw_cm))
+only_in_raw_cm <- setdiff(names(raw_cm), names(cm))
+if (length(only_in_cm) > 0 || length(only_in_raw_cm) > 0) {
+  stop(str_c(
+    "CM: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_cm) > 0) paste(only_in_cm, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_cm) > 0) paste(only_in_raw_cm, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("CM: 列名一致チェック: OK(", length(names(cm)), "列が並び順を除いて一致)\n", sep = "")
+
+# CMDECODが、CMTRTの入力欄の種類(drug型の固定コード・自由入力、ラジオボタン等)に応じて
+# 一般名が入っている、または空欄であることを確認する
+cm %>% check_cmdecod_by_field_type(json_path, who_drug_version = "2026 Sep 1")
+
+# 各ドメインの--SEQが、ドメイン全体で1から行数までの通し番号になっていることを確認する
+c(list(AE = ae, DS = ds), other_domains) %>% check_seq_sequential()

@@ -1,5 +1,4 @@
-// DM/AE/DS以外のドメイン(CM/MH/EG等)を生成する。R版のbuild_domain_common.Rの
-// build_other_domains()/build_generic_domain()/build_repeated_domain()に対応する。
+// DM/AE/DS以外のドメイン(CM/MH/EG等)を生成する。
 // 依存関係解決の基盤(トポロジカルソート)、build_generic_domain(個別ロジックを持たないドメイン向け)、
 // build_repeated_domain(TR/LB等、同一alias_name内で複数labelを持つ繰り返しドメイン向け)、
 // inject_cross_domain_refs(ドメインをまたぐpresence_conditions/age_bounds解決)、
@@ -740,27 +739,33 @@ function populateGenericDummyFields(data, spec, fieldNumericBounds) {
 // 行わない点はAE/DM/DSと同じ)。populateGenericDummyFields()が先に走り、meddra型の列にも
 // 一旦"DUMMY"を入れてしまうため、既存列かどうかで絞り込まず無条件に上書きする
 // (R版のpopulate_meddra_fields()も列の存在有無を見ずに常に上書きしている)
+// 固定コード(default_value)は、その項目を定義したalias_name(シート)の行にだけ適用する。
+// 固定コードを適用した行は、コーディングブロックとMedDRA項目を連携させるため、meddraSampleの
+// 同じ行もそのコードの辞書の行に置き換える(呼び出し側がaddAeMeddraCodingBlock()に渡すmeddraSampleを直接書き換える)
 function populateGenericMeddraFields(data, spec, meddraData, meddraSample) {
   const meddraVars = [...new Set(spec.filter((r) => r.field_type === "meddra").map((r) => r.cdisc_variable))];
   meddraVars.forEach((varName) => {
-    const fixedCodes = [
-      ...new Set(
-        spec
-          .filter((r) => r.field_type === "meddra" && r.cdisc_variable === varName && /^[0-9]{8}$/.test(r.default_value || ""))
-          .map((r) => r.default_value)
-      ),
-    ];
-    if (fixedCodes.length === 1) {
-      const fixedRow = meddraData.find((r) => r.llt_code === fixedCodes[0]);
-      const lltName = fixedRow ? fixedRow.llt_name : undefined;
-      data.forEach((row) => {
-        row[varName] = lltName;
-      });
-    } else {
-      data.forEach((row, i) => {
+    const varSpec = spec.filter((r) => r.field_type === "meddra" && r.cdisc_variable === varName);
+    const fixedRowByAlias = new Map();
+    [...new Set(varSpec.map((r) => r.alias_name))].forEach((aliasName) => {
+      const fixedCodes = [
+        ...new Set(
+          varSpec.filter((r) => r.alias_name === aliasName && /^[0-9]{8}$/.test(r.default_value || "")).map((r) => r.default_value)
+        ),
+      ];
+      if (fixedCodes.length === 1) {
+        fixedRowByAlias.set(aliasName, meddraData.find((r) => r.llt_code === fixedCodes[0]));
+      }
+    });
+    data.forEach((row, i) => {
+      if (fixedRowByAlias.has(row.alias_name)) {
+        const fixedRow = fixedRowByAlias.get(row.alias_name);
+        row[varName] = fixedRow ? fixedRow.llt_name : undefined;
+        if (fixedRow) meddraSample[i] = fixedRow;
+      } else {
         row[varName] = meddraSample[i].llt_name;
-      });
-    }
+      }
+    });
   });
   return data;
 }
@@ -772,7 +777,7 @@ function computeDrugVars(spec) {
 
 // drugVars(field_type=="drug"な変数)のspec行が、1つでもdefault_value(固定コード)無し
 // (=ランダムサンプリングされ、実際にwhoDrugIdfとの一致を確認する意味がある)場合はtrue。
-// 全て固定コードで値が確定している場合はfalse(この場合、prefixDECOD列は生成しない)
+// 全て固定コードで値が確定している場合はfalse(この場合、CM以外のドメインではprefixDECOD列は生成しない)
 // (Rのdrug_vars_need_decod()に対応)
 function drugVarsNeedDecod(spec, drugVars) {
   const drugVarSet = new Set(drugVars);
@@ -803,7 +808,7 @@ function populateDrugFields(data, spec, drugVars, whoDrugIdf) {
           fixedName = hit.full_name_en;
         } else {
           const genericHit = whoDrugIdf.find((r) => r.drug_code === defaultValues[0] && r.generic_name_en != null);
-          if (genericHit) fixedName = genericHit.generic_name_en;
+          if (genericHit) fixedName = genericHit.generic_name_en.toUpperCase();
         }
       }
       targetRows.forEach((row) => {
@@ -814,31 +819,57 @@ function populateDrugFields(data, spec, drugVars, whoDrugIdf) {
   return data;
 }
 
-// drug変数の値がwhoDrugIdfの薬剤名(full_name_en)に完全一致する場合、prefixDECOD(例: CMDECOD)に
-// generic_name_enを格納する(一致しない場合はnull)。field_type=="drug"と定義されているalias_nameの
-// 行だけを対象にする。drugVarsが複数ある場合は、最初に一致した変数の値を採用する
+// drug変数の行について、prefixDECOD(例: CMDECOD)にgeneric_name_enを格納する(見つからない場合はnull)。
+// 固定コード(default_value)の行は、そのdrug_codeのgeneric_name_enを使う。それ以外の行は、drug変数の値が
+// whoDrugIdfの薬剤名(full_name_en)に完全一致する場合にそのgeneric_name_enを使う。
+// field_type=="drug"と定義されているブロック(alias_name、行にlabelがある場合はalias_name+label)の行だけを
+// 対象にし、ラジオボタン等それ以外の入力欄の行はnullのままにする。drugVarsが複数ある場合は、
+// 最初に値が決まった変数の値を採用する。drugVarsが空でもprefixDECOD列は(全てnullで)作る
 // (Rのadd_drug_decod()に対応)
 function addDrugDecod(data, spec, drugVars, whoDrugIdf, prefix) {
-  if (drugVars.length === 0 || !data[0]) return data;
+  if (!data[0]) return data;
+  const idf = whoDrugIdf || [];
   // 同じfull_name_enが複数行あり、一部だけgeneric_name_enが空のことがあるため、
   // generic_name_enが空でない行を優先して残してからルックアップを作る
   const lookup = {};
-  [...whoDrugIdf]
+  [...idf]
     .filter((r) => r.full_name_en != null)
     .sort((a, b) => (a.generic_name_en == null ? 1 : 0) - (b.generic_name_en == null ? 1 : 0))
     .forEach((r) => {
       if (!(r.full_name_en in lookup)) lookup[r.full_name_en] = r.generic_name_en;
     });
+  // drug_code -> generic_name_en(固定コードの行用。generic_name_enが空でない行を使う)
+  const genericByCode = {};
+  idf.forEach((r) => {
+    if (r.generic_name_en != null && !(r.drug_code in genericByCode)) genericByCode[r.drug_code] = r.generic_name_en;
+  });
+  const isFixedCode = (v) => v != null && /^[0-9]+$/.test(v);
 
   const decodVar = `${prefix}DECOD`;
   data.forEach((row) => {
     row[decodVar] = null;
   });
   drugVars.forEach((varName) => {
-    const drugAliasNames = new Set(spec.filter((r) => r.field_type === "drug" && r.cdisc_variable === varName).map((r) => r.alias_name));
+    const drugSpec = spec.filter((r) => r.field_type === "drug" && r.cdisc_variable === varName);
+    const blockKey = (aliasName, label) => `${aliasName}|${label}`;
+    const drugBlocks = new Set(drugSpec.map((r) => blockKey(r.alias_name, r.label)));
+    const drugAliasNames = new Set(drugSpec.map((r) => r.alias_name));
+    // 固定コード: ブロック(alias_name+label)単位と、labelを持たない行用のalias_name単位
+    // (alias_name単位はpopulateDrugFields()と同じく、固定コードが1種類だけの場合に限る)
+    const fixedCodeByBlock = new Map();
+    drugSpec.filter((r) => isFixedCode(r.default_value)).forEach((r) => fixedCodeByBlock.set(blockKey(r.alias_name, r.label), r.default_value));
+    const fixedCodeByAlias = new Map();
+    drugAliasNames.forEach((an) => {
+      const codes = [...new Set(drugSpec.filter((r) => r.alias_name === an && isFixedCode(r.default_value)).map((r) => r.default_value))];
+      if (codes.length === 1) fixedCodeByAlias.set(an, codes[0]);
+    });
     data.forEach((row) => {
-      if (row[decodVar] != null || !drugAliasNames.has(row.alias_name)) return;
-      const matched = lookup[row[varName]];
+      if (row[decodVar] != null || row[varName] == null) return;
+      const hasLabel = row.label !== undefined;
+      const key = blockKey(row.alias_name, row.label);
+      if (hasLabel ? !drugBlocks.has(key) : !drugAliasNames.has(row.alias_name)) return;
+      const fixedCode = hasLabel ? fixedCodeByBlock.get(key) : fixedCodeByAlias.get(row.alias_name);
+      const matched = fixedCode != null ? genericByCode[fixedCode] : lookup[row[varName]];
       if (matched != null) row[decodVar] = matched;
     });
   });
@@ -863,7 +894,9 @@ function addSeq(data, seqVar) {
 // (参照先の値が先の反復で更新されている可能性があるため)。呼び出し側でlabelを跨ぐ行(label!=ref_label)を
 // あらかじめ除いたdateRefBoundsを渡すこと(同じ行内の参照である前提のため)
 function clampDatesToDiscontinuation(data, dateVars, registrationStartDate, discontinuationDate, dateRefBounds, existingData, presenceConditions) {
-  if (!discontinuationDate || discontinuationDate.length === 0 || !data[0] || !("USUBJID" in data[0])) {
+  // 中止日テーブルが空(中止日情報が無い試験)でも、参照関係違反・未来日の修復は行う
+  // (呼び出し側はreorderDatesBySheetSeq等で崩れた参照関係の修復にもこの関数を使っているため)
+  if (!data[0] || !("USUBJID" in data[0])) {
     return data;
   }
   const targetVars = sortDateVarsByDependency(dateVars.filter((v) => v in data[0]), dateRefBounds);
@@ -871,7 +904,7 @@ function clampDatesToDiscontinuation(data, dateVars, registrationStartDate, disc
 
   const today = new Date().toISOString().slice(0, 10);
   const disconByUsubjid = {};
-  discontinuationDate.forEach((r) => {
+  (discontinuationDate || []).forEach((r) => {
     if (r.DISCONDTC != null && !(r.USUBJID in disconByUsubjid)) {
       disconByUsubjid[r.USUBJID] = r.DISCONDTC;
     }
@@ -1244,12 +1277,6 @@ function buildGenericDomain(dm, spec, prefix, registrationStartDate, meddraData,
   data = populateDoseFields(data, spec);
   data = populateGenericDummyFields(data, spec, opts.fieldNumericBounds);
   const seqVar = `${prefix}SEQ`;
-  // wave分割していない(existingData無し)通常時は、従来通りここでSEQ相当の連番を振る。
-  // wave分割時は、後段でexistingData(前wave分)と結合してから、finalize=trueのタイミングで
-  // まとめて振る(通しの連番にするため)。SUPPQUALはSEQを持たないため対象外
-  if (!existingData && !isSuppqual) {
-    addSeq(data, seqVar);
-  }
 
   const meddraVars = [...new Set(spec.filter((r) => r.field_type === "meddra").map((r) => r.cdisc_variable))];
   let codingCols = [];
@@ -1281,11 +1308,18 @@ function buildGenericDomain(dm, spec, prefix, registrationStartDate, meddraData,
     injected.injectedCols.forEach((c) => delete row[c]);
     dateInjectedCols.forEach((c) => delete row[c]);
   });
+  // wave分割していない(existingData無し)通常時は、ここでSEQ相当の連番を振る。行の削除
+  // (dropAllBlankRequiredRecords等)より後に振ることで、ドメイン全体で1から行数までの通し番号にする。
+  // wave分割時は、後段でexistingData(前wave分)と結合してから、finalize=trueのタイミングで
+  // まとめて振る(通しの連番にするため)。SUPPQUALはSEQを持たないため対象外
+  if (!existingData && !isSuppqual) {
+    addSeq(data, seqVar);
+  }
 
-  // drug変数の値がwhoDrugIdfの薬剤名(full_name_en)に完全一致する場合、prefixDECODに
-  // generic_name_enを格納する(presence_conditions等で値が変わった後の最終状態を見る)。
-  // 全て固定コード(default_value)で値が確定している場合は、一致確認する意味が無いのでDECOD列自体を作らない
-  if (drugVars.length > 0 && whoDrugIdf && drugVarsNeedDecod(spec, drugVars)) {
+  // drug変数の行について、prefixDECODにgeneric_name_enを格納する(presence_conditions等で値が変わった後の
+  // 最終状態を見る)。CMドメインは、drug変数の有無や固定コードかどうかにかかわらず常にCMDECOD列を作る。
+  // それ以外のドメインは、全て固定コード(default_value)で値が確定している場合はDECOD列自体を作らない
+  if (prefix === "CM" || (drugVars.length > 0 && whoDrugIdf && drugVarsNeedDecod(spec, drugVars))) {
     data = addDrugDecod(data, spec, drugVars, whoDrugIdf, prefix);
   }
 
@@ -1598,7 +1632,7 @@ function buildRepeatedDomain(dm, spec, prefix, registrationStartDate, meddraData
             fixedName = hit.full_name_en;
           } else {
             const genericHit = whoDrugIdf.find((r) => r.drug_code === dv && r.generic_name_en != null);
-            if (genericHit) fixedName = genericHit.generic_name_en;
+            if (genericHit) fixedName = genericHit.generic_name_en.toUpperCase();
           }
         }
         if (fixedName != null) {
@@ -1711,9 +1745,16 @@ function buildRepeatedDomain(dm, spec, prefix, registrationStartDate, meddraData
       meddraData.forEach((r) => {
         if (!(r.llt_name in lltLookup)) lltLookup[r.llt_name] = r;
       });
+      // MedDRA階層は、その行(alias_name/label)でmeddra型の入力欄に対応する変数からだけ付ける。
+      // 同じcdisc_variableがラジオボタン等MedDRA型以外の入力欄にも対応付けられている場合
+      // (例: MHTERM)、その入力欄から出力される行のMedDRA階層は空欄にする
+      const meddraBlockKeys = new Set(
+        spec.filter((r) => r.field_type === "meddra").map((r) => `${r.alias_name}|${r.label}|${r.cdisc_variable}`)
+      );
       const meddraSample = data.map((row) => {
         let lltName = null;
         for (let i = 0; i < meddraTypeVars.length; i += 1) {
+          if (!meddraBlockKeys.has(`${row.alias_name}|${row.label}|${meddraTypeVars[i]}`)) continue;
           if (row[meddraTypeVars[i]] != null) {
             lltName = row[meddraTypeVars[i]];
             break;
@@ -1742,11 +1783,10 @@ function buildRepeatedDomain(dm, spec, prefix, registrationStartDate, meddraData
     dateInjectedCols.forEach((c) => delete row[c]);
   });
 
-  // drug変数の値がwhoDrugIdfの薬剤名(full_name_en)に完全一致する場合、prefixDECODに
-  // generic_name_enを格納する。全て固定コード(default_value)で値が確定している場合は
-  // DECOD列自体を作らない
+  // drug変数の行について、prefixDECODにgeneric_name_enを格納する。CMドメインは常にCMDECOD列を作る。
+  // それ以外のドメインは、全て固定コード(default_value)で値が確定している場合はDECOD列自体を作らない
   const drugVarsInData = computeDrugVars(spec).filter((v) => data[0] && v in data[0]);
-  if (drugVarsInData.length > 0 && whoDrugIdf && drugVarsNeedDecod(spec, drugVarsInData)) {
+  if (prefix === "CM" || (drugVarsInData.length > 0 && whoDrugIdf && drugVarsNeedDecod(spec, drugVarsInData))) {
     data = addDrugDecod(data, spec, drugVarsInData, whoDrugIdf, prefix);
   }
 
@@ -1921,6 +1961,23 @@ function excludeAeLinkedPrefixes(cdiscVariableValues, aeLinkedDomains) {
     aliasNames.forEach((a) => excludedPairs.add(`${prefix}|${a}`));
   });
   return cdiscVariableValues.filter((r) => !excludedPairs.has(`${r.prefix}|${r.alias_name}`));
+}
+
+// AE報告と同じ行として生成したリンク先ブロック(例: FA)のうち、presence_conditionsで条件付けされている列
+// (例: FAOBJ/FAORRES)が全て空の行を除外する。FATESTCD/FATESTのような固定値の列は常に埋まっているため
+// 判定に含めない。prefixSTAT(例: FASTAT)が"NOT DONE"の行は残す
+function dropEmptyLinkedRows(aeLinkedDomains, presenceConditions) {
+  Object.keys(aeLinkedDomains || {}).forEach((prefix) => {
+    const rows = aeLinkedDomains[prefix];
+    const columns = new Set(rows.flatMap((r) => Object.keys(r)));
+    const gatedVars = [...new Set((presenceConditions || []).map((pc) => pc.cdisc_variable))].filter((v) => columns.has(v));
+    if (gatedVars.length === 0) return;
+    const statVar = `${prefix}STAT`;
+    aeLinkedDomains[prefix] = rows.filter(
+      (row) => row[statVar] === "NOT DONE" || gatedVars.some((v) => row[v] != null && row[v] !== "")
+    );
+  });
+  return aeLinkedDomains;
 }
 
 // AE報告と同じ行として生成したリンク先ブロック(例: FA)を、対応するother_domainsにマージする

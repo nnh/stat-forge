@@ -1,7 +1,9 @@
 // MedDRAバージョンフォルダ(.ascファイル群、$区切り・ヘッダー無し)をパースし、
-// r_version/build_meddra_soc_pt_llt.RのbuildMeddraHierarchy()と同じ結合結果
+// MedDRA階層(SOC〜LLT)を結合した結果
 // (llt_code, llt_name, pt_code, pt_name, hlt_code, hlt_name, hlgt_code, hlgt_name, soc_code, soc_name)
 // を持つ{columns, rows}形式のオブジェクトを作る。
+// 1つのPTが複数のSOCに属する(多軸)場合は、mdhier.ascで主SOC(primary_soc_fg=Y)とされている
+// 経路(HLT/HLGT/SOC)の行だけを残す。
 // 日本語名(_j.ascファイル)は最終出力列に使わないため読み込まない。
 
 const MEDDRA_COLUMNS = [
@@ -11,7 +13,7 @@ const MEDDRA_COLUMNS = [
 
 const MEDDRA_REQUIRED_FILES = [
   "soc.asc", "soc_hlgt.asc", "hlgt.asc", "hlgt_hlt.asc",
-  "hlt.asc", "hlt_pt.asc", "pt.asc", "llt.asc",
+  "hlt.asc", "hlt_pt.asc", "pt.asc", "llt.asc", "mdhier.asc",
 ];
 
 // $区切り・ヘッダー無しの.ascファイルをパースし、行ごとの列配列の配列を返す
@@ -51,8 +53,14 @@ function buildBridgeMap(rows) {
 }
 
 // readMeddraAscFiles()の結果から、SOC->HLGT->HLT->PT->LLTの階層をたどって
-// build_meddra_hierarchy()と同じ結合結果({columns, rows}形式)を作る
+// build_meddra_hierarchy()と同じ結合結果({columns, rows}形式)を作る。
+// PTごとに主SOCの経路(mdhier.ascのprimary_soc_fg=Yの行のHLT/HLGT/SOC)だけを残す
 function buildMeddraHierarchyFromAscData(ascData) {
+  // mdhier.ascの列: pt_code, hlt_code, hlgt_code, soc_code, ..., primary_soc_fg(12列目)
+  const primaryPathByPt = new Map();
+  ascData["mdhier.asc"].forEach((row) => {
+    if (row[11] === "Y") primaryPathByPt.set(row[0], `${row[1]}|${row[2]}|${row[3]}`);
+  });
   const socMap = buildCodeNameMap(ascData["soc.asc"]);
   const hlgtMap = buildCodeNameMap(ascData["hlgt.asc"]);
   const hltMap = buildCodeNameMap(ascData["hlt.asc"]);
@@ -79,6 +87,7 @@ function buildMeddraHierarchyFromAscData(ascData) {
       (hltPtMap.get(hltCode) || []).forEach((ptCode) => {
         const ptName = ptMap.get(ptCode);
         if (ptName === undefined) return;
+        if (primaryPathByPt.get(ptCode) !== `${hltCode}|${hlgtCode}|${socCode}`) return;
         (lltByPt.get(ptCode) || []).forEach(([lltCode, lltName]) => {
           const row = [lltCode, lltName, ptCode, ptName, hltCode, hltName, hlgtCode, hlgtName, socCode, socName];
           const key = row.join("");

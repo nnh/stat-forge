@@ -1,5 +1,5 @@
 // WHO Drug/IDFバージョンフォルダ(WHODD・IDFサブフォルダ)をパースし、
-// r_version/read_who_drug_idf.RのbuildWhoDrugIdf()と同じ結合結果
+// validation/lib/read_who_drug_idf.Rのbuild_who_drug_idf()と同じ結合結果
 // (drug_code, full_name_en, generic_name_en)を持つ{columns, rows}形式のオブジェクトを作る。
 // IDF/full_ja.txtは最終出力列に使われないため読み込まない。
 // IDF/data.txtはCP932(Shift-JIS)エンコードだが、使う列(drug_code・SEQ・FLG)はASCIIのみのため、
@@ -43,9 +43,15 @@ function splitLines(text) {
   return text.split(/\r\n|\r|\n/).filter((line) => line.length > 0);
 }
 
-// タブ区切り・ヘッダー無しファイルをパースする(IDMapping.csv・WHODDsGenericNames.csv用)
-function parseTsv(text) {
-  return splitLines(text).map((line) => line.split("\t"));
+// WHODDのヘッダー無しファイル(IDMapping.csv・WHODDsGenericNames.csv)をパースする。
+// 2025年版まではタブ区切り、2026年版からはカンマ区切り(カンマを含む値はダブルクォート囲み)のため、
+// 1行目にタブが含まれていればタブ区切り、含まれていなければカンマ区切りとして読む
+function parseWhoddDelimited(text) {
+  const lines = splitLines(text);
+  if (lines.length > 0 && lines[0].includes("\t")) {
+    return lines.map((line) => line.split("\t"));
+  }
+  return lines.map(parseCsvLine);
 }
 
 // カンマ区切り(クォート囲み)・ヘッダー無しファイルをパースする(full_en.txt・data.txt用)
@@ -71,8 +77,8 @@ async function buildWhoDrugHierarchy(dirHandle) {
   const utf8Decoder = new TextDecoder("utf-8");
   const latin1Decoder = new TextDecoder("iso-8859-1");
 
-  const idMappingRows = parseTsv(await readTextFile(dirHandle, "WHODD/IDMapping.csv", utf8Decoder));
-  const genericNameRows = parseTsv(await readTextFile(dirHandle, "WHODD/WHODDsGenericNames.csv", utf8Decoder));
+  const idMappingRows = parseWhoddDelimited(await readTextFile(dirHandle, "WHODD/IDMapping.csv", utf8Decoder));
+  const genericNameRows = parseWhoddDelimited(await readTextFile(dirHandle, "WHODD/WHODDsGenericNames.csv", utf8Decoder));
   const fullEnRows = parseQuotedCsv(await readTextFile(dirHandle, "IDF/full_en.txt", utf8Decoder));
   const dataRows = parseQuotedCsv(await readTextFile(dirHandle, "IDF/data.txt", latin1Decoder));
 

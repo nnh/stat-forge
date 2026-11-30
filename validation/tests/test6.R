@@ -1,39 +1,26 @@
 library(here)
 rm(list = ls())
-source(here("resolve_os_path.R"))
+source(here("config.R"))
 
 # check_value_equals(固定値チェック)用のCSV設定ファイルのパス。内容(チェックしたい固定値)は
-# 試験ごとに異なるため、test_config.R(共通)ではなくここで指定する。リポジトリ外の任意の場所でよい
-fixed_value_checks_csv_path <- resolve_os_path(
-  "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test6/fixed_value_checks_test6.csv",
-  "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test6\\fixed_value_checks_test6.csv"
-)
+# 試験ごとに異なるため、ここで指定する。リポジトリ外の任意の場所でよい
+fixed_value_checks_csv_path <- file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test6/fixed_value_checks_test6.csv")
 
-source(here("test_config.R"))
-# test_config.Rはjson_path(他テストとの切り替え用)も定義するが、このファイルは上で固定した
-# json_pathを優先して使うため、test_config.R側の値で上書きしないよう再度設定し直す
-json_path <- resolve_os_path(
-  "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test6/json/fortest6_261028_1626.json",
-  "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test6\\json\\fortest6_261028_1626.json"
-)
-source(here("tools/validate_common.R"))
+# Webツールの「ZIPで一括ダウンロード」(dummy_data.zip)を、ダウンロードフォルダに展開したフォルダ
+other_domains_web_csv_dir <- fs::path_home("Downloads", "dummy_data")
+dm_web_csv_path <- file.path(other_domains_web_csv_dir, "DM_dummy.csv")
+ae_web_csv_path <- file.path(other_domains_web_csv_dir, "AE_dummy.csv")
+ds_web_csv_path <- file.path(other_domains_web_csv_dir, "DS_dummy.csv")
 
-# cdisc_variable_values・registration_n・who_drug_idfはEDC仕様(JSON)/辞書由来で被験者データには
-# 依存しないため、R側でload_edc_spec()を実行して取得する(このとき同時に生成されるR版の
-# ae/dm/ds/other_domains・discontinuation_dateは、このあと全てWeb版CSVの内容で上書きするため使わない)
-source(here("load_edc_spec.R"))
-load_edc_spec(json_path)
+# このファイル固定のjson_path
+json_path <- file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test6/json/fortest6_261028_1626.json")
+source(here("lib/validate_common.R"))
 
-# R版(正しいjson_pathから生成)のSTUDYIDを、Web版CSVとの整合性チェックの期待値として控えておく。
-# STUDYID文字列をここに直接書きたくないため、json_pathから実際に生成した値を使う
-expected_studyid <- dm[["STUDYID"]][1]
+# Web版CSVとの整合性チェック(json_pathの設定間違いの検知)用のSTUDYID期待値。
+# STUDYID文字列をここに直接書きたくないため、Web版(main.js)と同じくEDC仕様JSONのname(試験名)+"_dummy"から作る
+expected_studyid <- str_c(jsonlite::read_json(json_path)[["name"]], "_dummy")
 
-rm(dm)
-rm(ae)
-rm(ds)
-rm(other_domains)
-
-# 被験者データ(ae/dm/ds/other_domains)をWebツールが生成したCSVで上書きする
+# 被験者データ(ae/dm/ds/other_domains)をWebツールが生成したCSVから読み込む
 dm <- read_csv(dm_web_csv_path, col_types = cols(.default = "c"), na = character(0))
 ae <- read_csv(ae_web_csv_path, col_types = cols(.default = "c"), na = character(0))
 ds <- read_csv(ds_web_csv_path, col_types = cols(.default = "c"), na = character(0))
@@ -47,7 +34,7 @@ facilities <- other_domains[["facilities"]]
 other_domains <- other_domains[setdiff(names(other_domains), c("DM", "AE", "DS", "facilities"))]
 
 # json_pathの設定間違い(意図しない試験のJSONを指している)を、CSVの中身からも検知できるよう、
-# 全ドメインのSTUDYIDがR版(正しいjson_path)のものと一致することを確認する
+# 全ドメインのSTUDYIDがjson_pathのEDC仕様JSONから作った期待値と一致することを確認する
 dm %>% check_studyid_matches(expected_studyid, domain_name = "DM")
 ae %>% check_studyid_matches(expected_studyid, domain_name = "AE")
 ds %>% check_studyid_matches(expected_studyid, domain_name = "DS")
@@ -57,15 +44,14 @@ for (prefix in names(other_domains)) {
 
 registration_n <- nrow(dm)
 # discontinuation_dateは被験者ごとの中止日という「その乱数シードでの生成結果」に依存する値のため、
-# Web版自身のdsから作り直す(R版のdiscontinuation_dateをそのまま使うと、対応するUSUBJIDの
-# 中止日が互いに無関係な値になり誤検知するため)
+# Web版自身のdsから作る
 discontinuation_date <- build_discontinuation_date_table(ds)
 
 # 比較に不要な中間オブジェクトが環境に残らないよう、それら以外は削除する
 # (source()より前に行うこと。後だと読み込んだ関数まで削除されてしまう)
-rm(list = setdiff(ls(), c("ae", "dm", "ds", "other_domains", "facilities", "cdisc_variable_values", "registration_n", "who_drug_idf", "json_path", "discontinuation_date", "fixed_value_checks_csv_path")))
+rm(list = setdiff(ls(), c("ae", "dm", "ds", "other_domains", "facilities", "registration_n", "json_path", "discontinuation_date", "fixed_value_checks_csv_path")))
 
-source(here("tools/validate_common.R"))
+source(here("lib/validate_common.R"))
 
 # DMのSITEIDが、facilities_dummy.csv(施設一覧)のcode列に含まれる値であることを確認する
 dm %>% check_values_subset_of("SITEID", facilities[["code"]], domain_name = "DM/facilities")
@@ -76,7 +62,7 @@ names(other_domains) <- tolower(names(other_domains))
 list2env(other_domains, envir = .GlobalEnv)
 
 # test6個別チェック
-# ここにドメインごとのチェックを追加していく(参考: tools/validate_datasets_test1_web.R〜test5_web.R)
+# ここにドメインごとのチェックを追加していく(参考: tests/test1.R〜test5.R)
 # data(domainドメイン)のtarget列(suffix付き)が、fixed_value_checks_csv_pathの期待値と一致することを確認する
 run_target_value_checks <- function(data, domain) {
   str_c(target, suffix) %>% walk(~ run_value_equals_checks_from_csv(data, domain, .x, fixed_value_checks_csv_path))
@@ -927,3 +913,29 @@ for (qnam in names(suppqual_suffixes)) {
     rename_with(~ str_c(.x, suffix), all_of(target)) %>%
     run_target_value_checks("SUPPQUAL")
 }
+
+# MHのMedDRA階層
+# screening_100のMETASTASIS(ラジオボタン)の行はMedDRA入力ではないため、MedDRA階層の各変数が空欄であること。
+# それ以外の行(screening_100の既往歴・合併症等、medhistory・complicationシート)はMedDRA入力のため、
+# MedDRA階層の各変数が必須であること
+mh_meddra_vars <- c(
+  "MHLLT", "MHLLTCD", "MHDECOD", "MHPTCD", "MHHLT", "MHHLTCD", "MHHLGT", "MHHLGTCD",
+  "MHBODSYS", "MHBDSYCD", "MHSOC", "MHSOCCD"
+)
+tmp_mh_radio <- mh %>% filter(MHSPID == "screening_100" & MHTERM == "METASTASIS")
+tmp_mh_radio %>% check_not_empty("レコード有無チェック", domain_name = "MH(screening_100/METASTASIS)")
+tmp_mh_radio %>% check_blank_vars(mh_meddra_vars, domain_name = "MH(screening_100/METASTASIS)")
+tmp_mh_meddra <- mh %>% filter(!(MHSPID == "screening_100" & MHTERM == "METASTASIS"))
+tmp_mh_meddra %>% check_not_empty("レコード有無チェック", domain_name = "MH(MedDRA入力)")
+tmp_mh_meddra %>% check_required_vars(mh_meddra_vars, domain_name = "MH(MedDRA入力)")
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")
+
+# CMDECODが、CMTRTの入力欄の種類(drug型の固定コード・自由入力、ラジオボタン等)に応じて
+# 一般名が入っている、または空欄であることを確認する
+cm %>% check_cmdecod_by_field_type(json_path, who_drug_version = "2026 Sep 1")
+
+# 各ドメインの--SEQが、ドメイン全体で1から行数までの通し番号になっていることを確認する
+c(list(AE = ae, DS = ds), other_domains) %>% check_seq_sequential()

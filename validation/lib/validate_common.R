@@ -1,31 +1,36 @@
 library(tidyverse)
 library(here)
 
-source(here("resolve_os_path.R"))
+source(here("config.R"))
 
 # DM/DS/AE/other_domainsの構造的な自動チェック(validate_dm()等)は、それぞれ専用ファイルに分けている。
 # testN.Rが個別にsourceしなくても済むよう、ここでまとめてsourceしておく
-source(here("tools/validate_dm.R"))
-source(here("tools/validate_ds.R"))
-source(here("tools/validate_ae.R"))
-source(here("tools/validate_other_domains.R"))
-# run_full_validation()がbuild_discontinuation_date_table()を使うため。testN.R側のrm()で
-# 消えている可能性がある(load_edc_spec.R実行時に一度定義されても、testN.R先頭のrm()で
-# データ以外の全オブジェクトと一緒に消えてしまうため)、ここで明示的にsourceし直しておく
-source(here("build_ds_domain.R"))
+source(here("lib/validate_dm.R"))
+source(here("lib/validate_ds.R"))
+source(here("lib/validate_ae.R"))
+source(here("lib/validate_other_domains.R"))
+source(here("lib/read_who_drug_idf.R"))
+# USUBJIDごとの中止日テーブルを作る(DSTERM!="COMPLETED"のレコード。DEATHも含む)。
+# RANDOMIZED(Web版ds_domain.jsのaddRandomizationDsRows()が追加する無作為化マイルストーン行)も、
+# 中止理由ではなく通常は治療開始前の早い日付のため除外する(無作為化日が誤って中止日として扱われないようにするため)。
+# 他ドメイン(EX/LBなど)で中止日以降のレコードが発生していないかのチェックに使う
+build_discontinuation_date_table <- function(ds) {
+  if (!all(c("DSTERM", "DSDTC") %in% colnames(ds))) {
+    return(tibble(USUBJID = character(), DISCONDTC = as.Date(character())))
+  }
+
+  ds %>%
+    filter(!(DSTERM %in% c("COMPLETED", "RANDOMIZED"))) %>%
+    group_by(USUBJID) %>%
+    summarise(DISCONDTC = min(DSDTC), .groups = "drop")
+}
 
 # json_path(のファイル名)ごとに、対応する実データ(rawdata)フォルダのパスをべた書きで設定する。
 # test1・test2は実データが用意できているのでパスを指定し、test3・test4はまだ実データが無いので
 # NULLにしておく(run_full_validation()はcsv_dir=NULLだと実データとの比較をスキップする)
 csv_dir_by_file <- list(
-  "fortest1_260826_1112.json" = resolve_os_path(
-    "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/rawdata",
-    "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test1\\rawdata"
-  ),
-  "fortest2_260826_1501.json" = resolve_os_path(
-    "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test2/rawdata",
-    "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test2\\rawdata"
-  ),
+  "fortest1_260826_1112.json" = file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test1/rawdata"),
+  "fortest2_260826_1501.json" = file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test2/rawdata"),
   "fortest3_260826_1452.json" = NULL,
   "fortest4_260826_1501.json" = NULL
 )
@@ -45,7 +50,7 @@ load_csv_datasets <- function(csv_dir) {
     map(~ read_csv(.x, col_types = cols(.default = "c"), na = character(0)))
 }
 
-# load_edc_spec.Rで生成したae/dm/ds/other_domainsを、CSV側(datasets)と同じ
+# 生成データ(Web版CSVから読み込んだae/dm/ds/other_domains)を、CSV側(datasets)と同じ
 # ドメイン名(AE/DM/DS/FA等)をキーにした1つのnamed listにまとめる
 build_generated_datasets <- function(ae, dm, ds, other_domains) {
   c(list(AE = ae, DM = dm, DS = ds), other_domains)
@@ -480,7 +485,7 @@ run_value_equals_checks_from_csv <- function(data, domain, var, csv_path, visit 
   }
 }
 
-# load_edc_spec.Rで生成したae/dm/ds/other_domainsと、csv_dir直下のCSVを一括で比較・検証する。
+# 生成データ(Web版CSVから読み込んだae/dm/ds/other_domains)と、csv_dir直下のCSVを一括で比較・検証する。
 # データセットの過不足確認、列名diff、DM/DS/AE/other_domainsの構造的な自動チェック、AE/DSの死亡情報の
 # 整合性チェックまでをまとめて実行する。testN.R側は csv_dir と other_domains_special_checks
 # (この試験固有の追加チェック)を用意してこの関数を呼ぶだけでよい。
@@ -489,11 +494,8 @@ run_value_equals_checks_from_csv <- function(data, domain, var, csv_path, visit 
 # (データセットの過不足・列名diff)をスキップし、生成データ自体の構造チェック(DM/DS/AE/
 # other_domainsの自動チェック・AE/DSの死亡情報整合性)だけを実行できる。無関係な実データ
 # (別試験のrawdata等)と比較して構造差分を誤検知するより、比較自体を行わない方が安全なため
-# discontinuation_dateもNULL可。渡さなければこの関数の中でds(引数)から作り直すが、
-# load_edc_spec.Rはadd_randomization_ds_rows()でRANDOMIZED行を追加した後のdsをこの関数に渡すため、
-# ここで作り直すとRANDOMIZED行(DSTERM!="COMPLETED"だが中止ではない)が混ざり、中止日が実際より
-# 早い誤った日付になってしまう。testN.R側でload_edc_spec.R実行時にできる、RANDOMIZED行を混ぜる前の
-# 正しいdiscontinuation_date(グローバル環境にコピーされている)を明示的に渡すこと
+# discontinuation_dateもNULL可。渡さなければこの関数の中でds(引数)から作り直す。
+# testN.R側では、Web版CSVのdsからbuild_discontinuation_date_table()で作ったものを明示的に渡している
 # other_domains_special_checksの各チェック関数がwho_drug_idf等の他の変数を参照したい場合は、
 # この関数の引数としてではなく、testN.R側のトップレベル変数をクロージャとして直接参照すればよい
 # (special_checksの関数はtestN.R側で定義されるため、testN.R側の変数がそのまま見える)。
@@ -518,8 +520,8 @@ run_full_validation <- function(ae, dm, ds, other_domains, cdisc_variable_values
   report_ae_validation(ae_result)
   if (is.null(discontinuation_date)) {
     cat("discontinuation_date未指定のため、この時点のds(RANDOMIZED行を含む)から作り直します。\n")
-    cat("RANDOMIZED行が誤って中止日として扱われる可能性があるため、可能ならload_edc_spec.R実行時の\n")
-    cat("discontinuation_dateを明示的に渡すことを推奨します\n")
+    cat("RANDOMIZED行が誤って中止日として扱われる可能性があるため、可能ならdiscontinuation_dateを\n")
+    cat("明示的に渡すことを推奨します\n")
     discontinuation_date <- build_discontinuation_date_table(ds)
   }
   other_domains_result <- validate_other_domains(other_domains, dm, cdisc_variable_values, other_domains_special_checks, discontinuation_date)
@@ -543,4 +545,166 @@ run_full_validation <- function(ae, dm, ds, other_domains, cdisc_variable_values
     ds_death_dates = ds_death_dates,
     death_consistency = death_consistency
   )
+}
+
+# ドメインごとに、{prefix}SEQがドメイン全体で1から行数までの通し番号(被験者をまたいで連番、重複・飛びなし)に
+# なっていることを確認する(issue #49)。datasetsはprefix名(例: "AE", "cm"。大文字・小文字は問わない)をキーにした
+# データフレームのリスト。{prefix}SEQ列を持たないドメイン(DM・SUPPQUAL等)と、0行のドメインは対象外
+check_seq_sequential <- function(datasets) {
+  names(datasets) <- toupper(names(datasets))
+  checked <- character(0)
+  for (prefix in names(datasets)) {
+    data <- datasets[[prefix]]
+    seq_var <- str_c(prefix, "SEQ")
+    if (!(seq_var %in% names(data)) || nrow(data) == 0) next
+    seq_values <- sort(as.numeric(data[[seq_var]]))
+    if (!identical(seq_values, as.numeric(seq_len(nrow(data))))) {
+      stop(str_c(
+        prefix, ": ", seq_var, "通し番号チェック: NG(", nrow(data), "行に対して、最小", min(seq_values, na.rm = TRUE),
+        "・最大", max(seq_values, na.rm = TRUE), "・重複", sum(duplicated(seq_values)), "件・空欄", sum(is.na(seq_values)), "件)"
+      ), call. = FALSE)
+    }
+    checked <- c(checked, str_c(prefix, "(", nrow(data), "行)"))
+  }
+  cat("SEQ通し番号チェック: OK(", paste(checked, collapse = ", "), ")\n", sep = "")
+}
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する。
+# HLT/HLGT/SOCは、mdhier.ascで主SOC(primary_soc_fg=Y)とされている経路と比べる。
+# datasetsはprefix名(例: "AE", "MH"。大文字・小文字は問わない)をキーにしたデータフレームのリスト。
+# {prefix}LLTCDと{prefix}SOCCDの両方の列を持つドメインだけが対象になる。
+# meddra_versionは、external_dict_dir/MedDRA配下の元データのフォルダ名(生成に使ったバージョンに合わせる)
+check_meddra_hierarchy_random <- function(datasets, meddra_version = "29.1") {
+  meddra_asc_dir <- file.path(external_dict_dir, "MedDRA", meddra_version)
+  read_meddra_asc <- function(filename) {
+    read_delim(file.path(meddra_asc_dir, filename), delim = "$", col_names = FALSE, col_types = cols(.default = "c"), quote = "", na = character(0))
+  }
+  meddra_llt <- read_meddra_asc("llt.asc") %>% select(llt_code = X1, llt_name = X2, pt_code = X3)
+  meddra_pt <- read_meddra_asc("pt.asc") %>% select(pt_code = X1, pt_name = X2)
+  meddra_primary_path <- read_meddra_asc("mdhier.asc") %>%
+    filter(X12 == "Y") %>%
+    select(pt_code = X1, hlt_code = X2, hlgt_code = X3, soc_code = X4, hlt_name = X6, hlgt_name = X7, soc_name = X8)
+  meddra_expected <- meddra_llt %>%
+    left_join(meddra_pt, by = "pt_code") %>%
+    left_join(meddra_primary_path, by = "pt_code")
+
+  names(datasets) <- toupper(names(datasets))
+  coded_domains <- datasets[map_lgl(names(datasets), ~ all(str_c(.x, c("LLTCD", "SOCCD")) %in% names(datasets[[.x]])))]
+  for (prefix in names(coded_domains)) {
+    coded <- coded_domains[[prefix]] %>% filter(.data[[str_c(prefix, "LLTCD")]] != "")
+    if (nrow(coded) == 0) stop(str_c(prefix, ": MedDRA階層チェック: NG(MedDRAコードが入っているレコードがありません)"))
+    record <- coded %>% slice_sample(n = 1)
+    expected <- meddra_expected %>% filter(llt_code == record[[str_c(prefix, "LLTCD")]])
+    if (nrow(expected) != 1) stop(str_c(prefix, ": MedDRA階層チェック: NG(LLTコード", record[[str_c(prefix, "LLTCD")]], "が辞書に1件で見つかりません)"))
+    # 変数(prefixを除いた名前)と、辞書から引いた期待値の対応
+    expected_values <- c(
+      TERM = expected$llt_name, LLT = expected$llt_name, LLTCD = expected$llt_code,
+      DECOD = expected$pt_name, PTCD = expected$pt_code,
+      HLT = expected$hlt_name, HLTCD = expected$hlt_code, HLGT = expected$hlgt_name, HLGTCD = expected$hlgt_code,
+      BODSYS = expected$soc_name, BDSYCD = expected$soc_code, SOC = expected$soc_name, SOCCD = expected$soc_code
+    )
+    actual_values <- map_chr(names(expected_values), ~ record[[str_c(prefix, .x)]])
+    record_label <- str_c(record$USUBJID, " ", prefix, "SEQ=", record[[str_c(prefix, "SEQ")]], " ", prefix, "SPID=", record[[str_c(prefix, "SPID")]])
+    mismatch <- which(actual_values != expected_values)
+    if (length(mismatch) > 0) {
+      stop(str_c(
+        prefix, ": MedDRA階層チェック: NG(", record_label, " - ",
+        paste(str_c(prefix, names(expected_values)[mismatch], ": 実際=\"", actual_values[mismatch], "\"・辞書=\"", expected_values[mismatch], "\""), collapse = ", "),
+        ")"
+      ))
+    }
+    cat(prefix, ": MedDRA階層チェック: OK(", record_label, "、LLT ", expected$llt_code, "のTERM〜SOCの", length(expected_values), "変数が辞書と一致)\n", sep = "")
+  }
+}
+
+# CMのCMDECODが、CMTRTの入力欄の種類に応じて正しく入っている(または空欄になっている)ことを確認する。
+# EDC仕様JSON(json_path)から、シート(alias_name)ごとにCM.TRTに対応する入力欄を調べ、各行を次のように分類する:
+#   - drug型・固定コード(default_value)の入力欄の薬剤名と一致する行: CMDECODがそのコードの一般名(generic_name_en)
+#   - ラジオボタン等(drug型以外)の入力欄の選択肢・固定値と一致する行(チェックボックスの複数選択はカンマ区切り): CMDECODが空欄
+#   - それ以外で、そのシートに自由入力のdrug型の入力欄がある行: CMDECODが薬剤名(full_name_en)から引いた一般名
+#     (辞書に一般名が無い薬剤は空欄)
+#   - CMTRTが空欄の行: CMDECODが空欄
+# どれにも分類できない行や、期待値と一致しない行があればNGで停止する。
+# who_drug_versionは、生成に使ったWHO Drugのバージョン(who_drug_idf_parent_dir配下のフォルダ名。例: "2026 Sep 1")
+check_cmdecod_by_field_type <- function(cm, json_path, who_drug_version) {
+  label <- "CM: CMDECOD入力欄別チェック"
+  edc_spec <- jsonlite::read_json(json_path)
+  who_drug <- suppressWarnings(build_who_drug_idf(who_drug_idf_parent_dir, who_drug_version)) %>%
+    distinct(drug_code, full_name_en, generic_name_en)
+  # 薬剤名(full_name_en) -> 一般名、drug_code -> 一般名(いずれも一般名が空でない行を優先する)
+  generic_by_name <- who_drug %>% filter(!is.na(full_name_en)) %>% arrange(is.na(generic_name_en)) %>% distinct(full_name_en, .keep_all = TRUE)
+  generic_by_code <- who_drug %>% filter(!is.na(generic_name_en)) %>% distinct(drug_code, .keep_all = TRUE)
+  options <- set_names(edc_spec$options, map_chr(edc_spec$options, "name"))
+
+  # シートごとの、CMTRTの入力欄の分類(drug_fixed: 固定コードの薬剤名と一般名、choice: 選択肢・固定値、has_free_drug)
+  sheet_rules <- list()
+  for (sheet in edc_spec$sheets) {
+    fields <- set_names(sheet$field_items, map_chr(sheet$field_items, "name"))
+    trt_fields <- sheet$cdisc_sheet_configs %>%
+      keep(~ identical(.x$prefix, "CM")) %>%
+      map(~ names(keep(.x$table, function(v) identical(v, "TRT")))) %>%
+      unlist() %>%
+      unique()
+    if (length(trt_fields) == 0) next
+    rule <- list(drug_fixed = tibble(CMTRT = character(0), expected = character(0)), choice = character(0), has_free_drug = FALSE)
+    for (fname in trt_fields) {
+      f <- fields[[fname]]
+      default_value <- if (is.null(f$default_value)) "" else f$default_value
+      if (identical(f$field_type, "drug")) {
+        if (str_detect(default_value, "^[0-9]+$")) {
+          # ジェネレータと同じく、CMTRTは薬剤名(full_name_en)、無ければ一般名の大文字表記になる
+          hit <- who_drug %>% filter(drug_code == default_value)
+          trt <- c(hit$full_name_en[!is.na(hit$full_name_en)], str_to_upper(hit$generic_name_en[!is.na(hit$generic_name_en)]))[1]
+          expected <- generic_by_code$generic_name_en[generic_by_code$drug_code == default_value][1]
+          if (!is.na(trt)) rule$drug_fixed <- bind_rows(rule$drug_fixed, tibble(CMTRT = trt, expected = coalesce(expected, "")))
+        } else {
+          rule$has_free_drug <- TRUE
+        }
+      } else {
+        option_values <- if (!is.null(f$option_name) && !is.null(options[[f$option_name]])) map_chr(options[[f$option_name]]$values, "code") else character(0)
+        rule$choice <- unique(c(rule$choice, option_values, if (default_value != "") default_value))
+      }
+    }
+    sheet_rules[[sheet$alias_name]] <- rule
+  }
+
+  # CMSPIDからシート(alias_name)を引く(繰り返しシートはalias_nameの後ろに連番が付く)
+  alias_of <- function(spid) if_else(spid %in% names(sheet_rules), spid, str_remove(spid, "[0-9]+$"))
+  classified <- cm %>%
+    mutate(row_id = row_number(), alias = alias_of(CMSPID)) %>%
+    pmap_dfr(function(row_id, alias, CMTRT, CMDECOD, USUBJID, CMSPID, ...) {
+      rule <- sheet_rules[[alias]]
+      category <- NA_character_
+      expected <- NA_character_
+      if (CMTRT == "") {
+        category <- "CMTRT空欄"
+        expected <- ""
+      } else if (!is.null(rule) && CMTRT %in% rule$drug_fixed$CMTRT) {
+        category <- "drug型(固定コード)"
+        expected <- rule$drug_fixed$expected[rule$drug_fixed$CMTRT == CMTRT][1]
+      } else if (!is.null(rule) && (CMTRT %in% rule$choice || all(str_split_1(CMTRT, ",") %in% rule$choice))) {
+        # チェックボックスで複数選択した行は、選択肢がカンマ区切りで入る
+        category <- "drug型以外"
+        expected <- ""
+      } else if (!is.null(rule) && rule$has_free_drug) {
+        category <- "drug型(自由入力)"
+        expected <- coalesce(generic_by_name$generic_name_en[generic_by_name$full_name_en == CMTRT][1], "")
+      }
+      tibble(row_id, USUBJID, CMSPID, CMTRT, CMDECOD, category, expected)
+    })
+
+  unclassified <- classified %>% filter(is.na(category))
+  if (nrow(unclassified) > 0) {
+    stop(str_c(label, ": NG(入力欄を特定できない行が", nrow(unclassified), "件。例: ",
+      paste(head(str_c(unclassified$USUBJID, " ", unclassified$CMSPID, " CMTRT=\"", unclassified$CMTRT, "\""), 5), collapse = ", "), ")"))
+  }
+  mismatch <- classified %>% filter(CMDECOD != expected)
+  if (nrow(mismatch) > 0) {
+    stop(str_c(label, ": NG(", nrow(mismatch), "件。例: ",
+      paste(head(str_c(mismatch$USUBJID, " ", mismatch$CMSPID, " [", mismatch$category, "] CMTRT=\"", mismatch$CMTRT,
+        "\" CMDECOD=\"", mismatch$CMDECOD, "\" 期待値=\"", mismatch$expected, "\""), 5), collapse = ", "), ")"))
+  }
+  summary <- classified %>% count(category) %>% mutate(text = str_c(category, " ", n, "件")) %>% pull(text)
+  cat(label, ": OK(", paste(summary, collapse = "、"), ")\n", sep = "")
 }

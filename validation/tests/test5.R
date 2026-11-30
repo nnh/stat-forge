@@ -1,41 +1,28 @@
 library(here)
 rm(list = ls())
-source(here("resolve_os_path.R"))
+source(here("config.R"))
 
 # check_value_equals(固定値チェック)用のCSV設定ファイルのパス。内容(チェックしたい固定値)は
-# 試験ごとに異なるため、test_config.R(共通)ではなくここで指定する。リポジトリ外の任意の場所でよい
+# 試験ごとに異なるため、ここで指定する。リポジトリ外の任意の場所でよい
 # TODO: test5のfixed_value_checks_test5.csvの実際のパスに置き換える
-fixed_value_checks_csv_path <- resolve_os_path(
-  "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test5/fixed_value_checks_test5.csv",
-  "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test5\\fixed_value_checks_test5.csv"
-)
+fixed_value_checks_csv_path <- file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test5/fixed_value_checks_test5.csv")
 
-source(here("test_config.R"))
-# test_config.Rはjson_path(他テストとの切り替え用)も定義するが、このファイルは上で固定した
-# json_pathを優先して使うため、test_config.R側の値で上書きしないよう再度設定し直す
+# Webツールの「ZIPで一括ダウンロード」(dummy_data.zip)を、ダウンロードフォルダに展開したフォルダ
+other_domains_web_csv_dir <- fs::path_home("Downloads", "dummy_data")
+dm_web_csv_path <- file.path(other_domains_web_csv_dir, "DM_dummy.csv")
+ae_web_csv_path <- file.path(other_domains_web_csv_dir, "AE_dummy.csv")
+ds_web_csv_path <- file.path(other_domains_web_csv_dir, "DS_dummy.csv")
+
+# このファイル固定のjson_path
 # TODO: test5のJSONファイルの実際のパスに置き換える
-json_path <- resolve_os_path(
-  "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test5/json/fortest5_260728_1634.json",
-  "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test5\\json\\fortest5_260728_1634.json"
-)
-source(here("tools/validate_common.R"))
+json_path <- file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test5/json/fortest5_260728_1634.json")
+source(here("lib/validate_common.R"))
 
-# cdisc_variable_values・registration_n・who_drug_idfはEDC仕様(JSON)/辞書由来で被験者データには
-# 依存しないため、R側でload_edc_spec()を実行して取得する(このとき同時に生成されるR版の
-# ae/dm/ds/other_domains・discontinuation_dateは、このあと全てWeb版CSVの内容で上書きするため使わない)
-source(here("load_edc_spec.R"))
-load_edc_spec(json_path)
+# Web版CSVとの整合性チェック(json_pathの設定間違いの検知)用のSTUDYID期待値。
+# STUDYID文字列をここに直接書きたくないため、Web版(main.js)と同じくEDC仕様JSONのname(試験名)+"_dummy"から作る
+expected_studyid <- str_c(jsonlite::read_json(json_path)[["name"]], "_dummy")
 
-# R版(正しいjson_pathから生成)のSTUDYIDを、Web版CSVとの整合性チェックの期待値として控えておく。
-# STUDYID文字列をここに直接書きたくないため、json_pathから実際に生成した値を使う
-expected_studyid <- dm[["STUDYID"]][1]
-
-rm(dm)
-rm(ae)
-rm(ds)
-rm(other_domains)
-
-# 被験者データ(ae/dm/ds/other_domains)をWebツールが生成したCSVで上書きする
+# 被験者データ(ae/dm/ds/other_domains)をWebツールが生成したCSVから読み込む
 dm <- read_csv(dm_web_csv_path, col_types = cols(.default = "c"), na = character(0))
 ae <- read_csv(ae_web_csv_path, col_types = cols(.default = "c"), na = character(0))
 ds <- read_csv(ds_web_csv_path, col_types = cols(.default = "c"), na = character(0))
@@ -49,7 +36,7 @@ facilities <- other_domains[["facilities"]]
 other_domains <- other_domains[setdiff(names(other_domains), c("DM", "AE", "DS", "facilities"))]
 
 # json_pathの設定間違い(意図しない試験のJSONを指している)を、CSVの中身からも検知できるよう、
-# 全ドメインのSTUDYIDがR版(正しいjson_path)のものと一致することを確認する
+# 全ドメインのSTUDYIDがjson_pathのEDC仕様JSONから作った期待値と一致することを確認する
 dm %>% check_studyid_matches(expected_studyid, domain_name = "DM")
 ae %>% check_studyid_matches(expected_studyid, domain_name = "AE")
 ds %>% check_studyid_matches(expected_studyid, domain_name = "DS")
@@ -59,15 +46,14 @@ for (prefix in names(other_domains)) {
 
 registration_n <- nrow(dm)
 # discontinuation_dateは被験者ごとの中止日という「その乱数シードでの生成結果」に依存する値のため、
-# Web版自身のdsから作り直す(R版のdiscontinuation_dateをそのまま使うと、対応するUSUBJIDの
-# 中止日が互いに無関係な値になり誤検知するため)
+# Web版自身のdsから作る
 discontinuation_date <- build_discontinuation_date_table(ds)
 
 # 比較に不要な中間オブジェクトが環境に残らないよう、それら以外は削除する
 # (source()より前に行うこと。後だと読み込んだ関数まで削除されてしまう)
-rm(list = setdiff(ls(), c("ae", "dm", "ds", "other_domains", "facilities", "cdisc_variable_values", "registration_n", "who_drug_idf", "json_path", "discontinuation_date", "fixed_value_checks_csv_path")))
+rm(list = setdiff(ls(), c("ae", "dm", "ds", "other_domains", "facilities", "registration_n", "json_path", "discontinuation_date", "fixed_value_checks_csv_path")))
 
-source(here("tools/validate_common.R"))
+source(here("lib/validate_common.R"))
 
 # DMのSITEIDが、facilities_dummy.csv(施設一覧)のcode列に含まれる値であることを確認する
 dm %>% check_values_subset_of("SITEID", facilities[["code"]], domain_name = "DM/facilities")
@@ -78,8 +64,7 @@ names(other_domains) <- tolower(names(other_domains))
 list2env(other_domains, envir = .GlobalEnv)
 
 # test5個別チェック
-# ここにドメインごとのチェックを追加していく(参考: tools/validate_datasets_test1_web.R・
-# test2_web.R・test3_web.R・test4_web.R)
+# ここにドメインごとのチェックを追加していく(参考: tests/test1.R〜test4.R)
 
 # AE
 c("AETERM", "AETOXGR", "AESTDTC", "AESER", "AEACN", "AEREL", "AEOUT", "AEENDTC") %>%
@@ -336,7 +321,7 @@ check_ce_simple(ce, "second_cancer", "SECOND CANCER", "_21", fixed_value_checks_
 # CM
 tmp_cm <- cm %>% filter(CMTRT == "CYCLOPHOSPHAMIDE HYDRATE")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 15000, domain_name = "CM")
-tmp_cm <- cm %>% filter(CMTRT == "Cytarabine")
+tmp_cm <- cm %>% filter(CMTRT == "CYTARABINE")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 18000, domain_name = "CM")
 tmp_cm <- cm %>% filter(CMTRT == "ETOPOSIDE")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 3600, domain_name = "CM")
@@ -346,17 +331,16 @@ tmp_cm <- cm %>% filter(CMTRT == "FLUDARABINE PHOSPHATE")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 360, domain_name = "CM")
 tmp_cm <- cm %>% filter(CMTRT == "CLOFARABINE")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 600, domain_name = "CM")
-tmp_cm <- cm %>% filter(CMTRT == "BUSULFAN" | CMTRT == "Busulfan")
+tmp_cm <- cm %>% filter(CMTRT == "BUSULFAN")
 tmp_cm %>% filter(CMOCCUR == "Y") %>% check_numeric_range("CMDOSE", min_value = 1, max_value = 30, domain_name = "CM")
 tmp_cm <- cm %>% filter(
   CMTRT == "CYCLOPHOSPHAMIDE HYDRATE" |
-    CMTRT == "Cytarabine" |
+    CMTRT == "CYTARABINE" |
     CMTRT == "ETOPOSIDE" |
     CMTRT == "MELPHALAN" |
     CMTRT == "FLUDARABINE PHOSPHATE" |
     CMTRT == "CLOFARABINE" |
-    CMTRT == "BUSULFAN" |
-    CMTRT == "Busulfan") %>%
+    CMTRT == "BUSULFAN") %>%
   filter(CMPRESP == "Y")
 suffix <- "_1"
 target_cm_cols <- c("CMCAT", "CMPRESP", "CMOCCUR")
@@ -476,7 +460,7 @@ tmp_ec %>% filter(ECOCCUR == "N") %>% check_blank_vars(c("ECDOSTXT", "ECSTDTC"),
 # EC(ec_standard_2_400)
 target_ec_cols <- c("ECTRT", "ECMOOD", "ECPRESP")
 
-tmp_ec <- ec %>% filter(ECSPID == "ec_standard_2_400" & ECTRT == "Ciclosporin")
+tmp_ec <- ec %>% filter(ECSPID == "ec_standard_2_400" & ECTRT == "CICLOSPORIN")
 tmp_ec %>% check_required_vars("ECOCCUR", domain_name = "EC")
 suffix <- "_3"
 tmp_ec_renamed <- tmp_ec %>% rename_with(~ str_c(.x, suffix), all_of(target_ec_cols))
@@ -919,6 +903,7 @@ check_ds_disposition <- function(ds, dsspid, suffix, fixed_value_checks_csv_path
 }
 check_ds_disposition(ds, "discon", "_1", fixed_value_checks_csv_path)
 check_ds_disposition(ds, "withdrawal", "_2", fixed_value_checks_csv_path)
+check_ds_disposition(ds, "allocation", "_3", fixed_value_checks_csv_path)
 
 # DD(死因)。EDC仕様上discon・withdrawalどちらのDSTERM=="DEATH"でも生成されうるため、
 # DDSPIDの値は問わずDDドメイン全体を対象にする(DDTESTCD/DDTEST/DDORRESの選択肢はどちらの
@@ -983,3 +968,44 @@ for (fcmmrd_spid in c("fcmmrd_d60", "fcmmrd_d180", "fcmmrd_d365")) {
 }
 
 
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")
+
+# CMDECODが、CMTRTの入力欄の種類(drug型の固定コード・自由入力、ラジオボタン等)に応じて
+# 一般名が入っている、または空欄であることを確認する
+cm %>% check_cmdecod_by_field_type(json_path, who_drug_version = "2026 Sep 1")
+
+# DS(allocation)の無作為化(RANDOMIZED)のレコード(issue #47・#48)
+# 割付シートはallocation1(manual)とallocation2(block_randomization)の2つ。allocation2はsheet_groupsの
+# どこにも属さない(全被験者に表示される)ため、全被験者にRANDOMIZEDのレコードが1行ずつあること、
+# DSSTDTCがDSDTCと同じ日付(無作為化日)で入っていること、各被験者のDSで最初(DSSEQが最小)のレコードであることを確認する
+label <- "DS(allocation/RANDOMIZED)"
+tmp_ds <- ds %>% filter(DSSPID == "allocation" & DSTERM == "RANDOMIZED")
+tmp_ds %>% check_not_empty("レコード有無チェック", domain_name = label)
+if (!setequal(tmp_ds$USUBJID, dm$USUBJID) || any(duplicated(tmp_ds$USUBJID))) {
+  stop(str_c(
+    label, ": 被験者一致チェック: NG(RANDOMIZEDが無い被験者: ", length(setdiff(dm$USUBJID, tmp_ds$USUBJID)),
+    "名、重複: ", sum(duplicated(tmp_ds$USUBJID)), "件)"
+  ))
+}
+cat(label, ": 被験者一致チェック: OK(全", n_distinct(dm$USUBJID), "名に1行ずつ)\n", sep = "")
+tmp_ds %>% check_required_vars(c("DSDTC", "DSSTDTC"), domain_name = label)
+tmp_ds_ng <- tmp_ds %>% filter(DSDTC != DSSTDTC)
+if (nrow(tmp_ds_ng) > 0) {
+  stop(str_c(label, ": DSDTC・DSSTDTC一致チェック: NG(", nrow(tmp_ds_ng), "件。例: ", paste(head(tmp_ds_ng$USUBJID, 5), collapse = ", "), ")"))
+}
+cat(label, ": DSDTC・DSSTDTC一致チェック: OK(", nrow(tmp_ds), "件)\n", sep = "")
+tmp_ds_not_first <- ds %>%
+  group_by(USUBJID) %>%
+  filter(as.numeric(DSSEQ) == min(as.numeric(DSSEQ))) %>%
+  ungroup() %>%
+  filter(USUBJID %in% tmp_ds$USUBJID & DSTERM != "RANDOMIZED")
+if (nrow(tmp_ds_not_first) > 0) {
+  stop(str_c(label, ": 先頭レコードチェック: NG(RANDOMIZEDが最初のレコードでない被験者: ", nrow(tmp_ds_not_first), "名。例: ", paste(head(tmp_ds_not_first$USUBJID, 5), collapse = ", "), ")"))
+}
+cat(label, ": 先頭レコードチェック: OK(", nrow(tmp_ds), "名ともRANDOMIZEDがDSSEQ最小のレコード)\n", sep = "")
+
+# 各ドメインの--SEQが、ドメイン全体で1から行数までの通し番号になっていることを確認する
+c(list(AE = ae, DS = ds), other_domains) %>% check_seq_sequential()

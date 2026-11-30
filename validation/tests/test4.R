@@ -1,39 +1,26 @@
 library(here)
 rm(list = ls())
-source(here("resolve_os_path.R"))
+source(here("config.R"))
 
 # check_value_equals(固定値チェック)用のCSV設定ファイルのパス。内容(チェックしたい固定値)は
-# 試験ごとに異なるため、test_config.R(共通)ではなくここで指定する。リポジトリ外の任意の場所でよい
-fixed_value_checks_csv_path <- resolve_os_path(
-  "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test4/fixed_value_checks_test4.csv",
-  "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test4\\fixed_value_checks_test4.csv"
-)
+# 試験ごとに異なるため、ここで指定する。リポジトリ外の任意の場所でよい
+fixed_value_checks_csv_path <- file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test4/fixed_value_checks_test4.csv")
 
-source(here("test_config.R"))
-# test_config.Rはjson_path(他テストとの切り替え用)も定義するが、このファイルは上で固定した
-# json_pathを優先して使うため、test_config.R側の値で上書きしないよう再度設定し直す
-json_path <- resolve_os_path(
-  "/Users/mariko/Library/CloudStorage/Box-Box/Datacenter/Users/ohtsuka/2026/stat-forge-test/test4/json/fortest4_260826_1501.json",
-  "C:\\Users\\c0002691\\Box\\Datacenter\\Users\\ohtsuka\\2026\\stat-forge-test\\test4\\json\\fortest4_260826_1501.json"
-)
-source(here("tools/validate_common.R"))
+# Webツールの「ZIPで一括ダウンロード」(dummy_data.zip)を、ダウンロードフォルダに展開したフォルダ
+other_domains_web_csv_dir <- fs::path_home("Downloads", "dummy_data")
+dm_web_csv_path <- file.path(other_domains_web_csv_dir, "DM_dummy.csv")
+ae_web_csv_path <- file.path(other_domains_web_csv_dir, "AE_dummy.csv")
+ds_web_csv_path <- file.path(other_domains_web_csv_dir, "DS_dummy.csv")
 
-# cdisc_variable_values・registration_n・who_drug_idfはEDC仕様(JSON)/辞書由来で被験者データには
-# 依存しないため、R側でload_edc_spec()を実行して取得する(このとき同時に生成されるR版の
-# ae/dm/ds/other_domains・discontinuation_dateは、このあと全てWeb版CSVの内容で上書きするため使わない)
-source(here("load_edc_spec.R"))
-load_edc_spec(json_path)
+# このファイル固定のjson_path
+json_path <- file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test4/json/fortest4_260826_1501.json")
+source(here("lib/validate_common.R"))
 
-# R版(正しいjson_pathから生成)のSTUDYIDを、Web版CSVとの整合性チェックの期待値として控えておく。
-# STUDYID文字列をここに直接書きたくないため、json_pathから実際に生成した値を使う
-expected_studyid <- dm[["STUDYID"]][1]
+# Web版CSVとの整合性チェック(json_pathの設定間違いの検知)用のSTUDYID期待値。
+# STUDYID文字列をここに直接書きたくないため、Web版(main.js)と同じくEDC仕様JSONのname(試験名)+"_dummy"から作る
+expected_studyid <- str_c(jsonlite::read_json(json_path)[["name"]], "_dummy")
 
-rm(dm)
-rm(ae)
-rm(ds)
-rm(other_domains)
-
-# 被験者データ(ae/dm/ds/other_domains)をWebツールが生成したCSVで上書きする
+# 被験者データ(ae/dm/ds/other_domains)をWebツールが生成したCSVから読み込む
 dm <- read_csv(dm_web_csv_path, col_types = cols(.default = "c"), na = character(0))
 ae <- read_csv(ae_web_csv_path, col_types = cols(.default = "c"), na = character(0))
 ds <- read_csv(ds_web_csv_path, col_types = cols(.default = "c"), na = character(0))
@@ -47,7 +34,7 @@ facilities <- other_domains[["facilities"]]
 other_domains <- other_domains[setdiff(names(other_domains), c("DM", "AE", "DS", "facilities"))]
 
 # json_pathの設定間違い(意図しない試験のJSONを指している)を、CSVの中身からも検知できるよう、
-# 全ドメインのSTUDYIDがR版(正しいjson_path)のものと一致することを確認する
+# 全ドメインのSTUDYIDがjson_pathのEDC仕様JSONから作った期待値と一致することを確認する
 dm %>% check_studyid_matches(expected_studyid, domain_name = "DM")
 ae %>% check_studyid_matches(expected_studyid, domain_name = "AE")
 ds %>% check_studyid_matches(expected_studyid, domain_name = "DS")
@@ -57,15 +44,14 @@ for (prefix in names(other_domains)) {
 
 registration_n <- nrow(dm)
 # discontinuation_dateは被験者ごとの中止日という「その乱数シードでの生成結果」に依存する値のため、
-# Web版自身のdsから作り直す(R版のdiscontinuation_dateをそのまま使うと、対応するUSUBJIDの
-# 中止日が互いに無関係な値になり誤検知するため)
+# Web版自身のdsから作る
 discontinuation_date <- build_discontinuation_date_table(ds)
 
 # 比較に不要な中間オブジェクトが環境に残らないよう、それら以外は削除する
 # (source()より前に行うこと。後だと読み込んだ関数まで削除されてしまう)
-rm(list = setdiff(ls(), c("ae", "dm", "ds", "other_domains", "facilities", "cdisc_variable_values", "registration_n", "who_drug_idf", "json_path", "discontinuation_date", "fixed_value_checks_csv_path")))
+rm(list = setdiff(ls(), c("ae", "dm", "ds", "other_domains", "facilities", "registration_n", "json_path", "discontinuation_date", "fixed_value_checks_csv_path")))
 
-source(here("tools/validate_common.R"))
+source(here("lib/validate_common.R"))
 
 # DMのSITEIDが、facilities_dummy.csv(施設一覧)のcode列に含まれる値であることを確認する
 dm %>% check_values_subset_of("SITEID", facilities[["code"]], domain_name = "DM/facilities")
@@ -76,7 +62,7 @@ names(other_domains) <- tolower(names(other_domains))
 list2env(other_domains, envir = .GlobalEnv)
 
 # test4個別チェック
-# ここにドメインごとのチェックを追加していく(参考: tools/validate_datasets_test1_web.R・test2_web.R・test3_web.R)
+# ここにドメインごとのチェックを追加していく(参考: tests/test1.R〜test3.R)
 
 # AE(ae1-3 / sae_report1-4共通の重篤性・評価項目)
 # AESER(Y/N)/AEACN(6択)/AEREL(2択)/AEOUT(5択)/AETOXGR(1-5)は、sae_report1-4・ae1-3のどちらも
@@ -170,13 +156,13 @@ str_c(target_cm_cols, suffix) %>%
 # 同じCMSPID内には被験者ごとに異なる任意の併用薬(CMCAT/CMENRTPT/CMENTPT/CMPRESPは同じ固定値
 # パターンだが薬剤名が多岐にわたる)も混在するため、パネル完全性チェックはCMTRT %in% expected_panelで
 # 絞り込んで行う。maint2(4visit)/maint3(4visit)は、それに輸血2種(PLATELETS/RED BLOOD CELLS)を
-# 加えた13項目パネルになる。Miconazole(WHO Drugコード6290400)は、full_name_enが辞書上未登録で
+# 加えた13項目パネルになる。MICONAZOLE(WHO Drugコード6290400)は、full_name_enが辞書上未登録で
 # generic_name_enへのフォールバックが無いと生成時にランダムな薬剤名になる不具合があったため、
-# other_domains.js/build_domain_common.Rの修正後に追加された項目
+# other_domains.jsの修正後に追加された項目
 cm_antifungal_panel <- c(
   "VORICONAZOLE", "MICAFUNGIN NA", "CASPOFUNGIN ACETATE", "POSACONAZOLE",
   "ISAVUCONAZONIUM SULFATE", "FLUCONAZOLE", "ITRACONAZOLE", "FOSFLUCONAZOLE",
-  "GCSF", "OTHER ANTIFUNGAL", "Miconazole"
+  "GCSF", "OTHER ANTIFUNGAL", "MICONAZOLE"
 )
 cm_maint_panel <- c(cm_antifungal_panel, "PLATELETS", "RED BLOOD CELLS")
 
@@ -277,12 +263,8 @@ dd %>% check_required_vars(c("DDORRES", "DDRESCAT"), domain_name = "DD")
 dd %>% check_values_subset_of("DDORRES", dd_orres_values, domain_name = "DD")
 dd %>% check_values_subset_of("DDRESCAT", dd_rescat_values, domain_name = "DD")
 
-# DS(allocation/discon/withdrawal)
-# 3シートとも、DSCAT/EPOCHが固定値、DSTERMが許容値セットの範囲内、DSDTCが必須という共通パターンを
-# 持つ。DSSTDTCは、allocation(マイルストーン報告)では常に空欄、discon/withdrawal(中止・脱落報告)
-# では常に必須
+# DS(discon/withdrawal)
 target_ds_cols <- c("DSCAT", "EPOCH")
-ds_allocation_term_values <- "RANDOMIZED"
 ds_discon_term_values <- c(
   "ADVERSE EVENT", "COMPLETED", "DEATH", "DISCONTINUATION BY PHYSICIAN DECISION",
   "DISCONTINUATION BY SUBJECT", "DISEASE RELAPSE", "FAILURE TO MEET CONTINUATION CRITERIA",
@@ -317,7 +299,6 @@ check_ds_disposition <- function(ds, dsspid, suffix, fixed_value_checks_csv_path
   cat(label, "チェック: OK(", nrow(tmp_ds), "件)\n", sep = "")
 }
 
-check_ds_disposition(ds, "allocation", "_1", fixed_value_checks_csv_path, ds_allocation_term_values, dsstdtc_required = FALSE)
 check_ds_disposition(ds, "discon", "_2", fixed_value_checks_csv_path, ds_discon_term_values, dsstdtc_required = TRUE)
 check_ds_disposition(ds, "withdrawal", "_3", fixed_value_checks_csv_path, ds_withdrawal_term_values, dsstdtc_required = TRUE)
 
@@ -377,6 +358,29 @@ check_ec_fixed_drug(ec, "induction2_300", "_1", fixed_value_checks_csv_path)
 check_ec_fixed_drug(ec, "induction3_500", "_2", fixed_value_checks_csv_path)
 check_ec_fixed_drug(ec, "maint1", "_3", fixed_value_checks_csv_path)
 check_ec_fixed_drug(ec, "quizartinib1", "_4", fixed_value_checks_csv_path)
+
+# EC(ECTRT=="QUIZARTINIB HYDROCHLORIDE")の投与開始日(ECSTDTC)・投与終了日(ECENDTC)の必須チェック。
+# JSONの必須条件(validate_presence_if)は次のとおり。
+#   - induction2_300・induction3_500・quizartinib・consoli1_800/1000/1200・consoli2_1400:
+#     1ブロック目は常に必須、2ブロック目以降はECOCCURがYまたはNなら必須(=ECOCCURがY/Nの行は全て必須)
+#   - maint1: ECSTDTCは1ブロック目は常に必須、2ブロック目はECOCCURがYなら必須。ECENDTCは変数が無い(常に空欄)
+#     1ブロック目は被験者ごとにECSEQが最小の行とみなす
+ec_quizartinib <- ec %>% filter(ECTRT == "QUIZARTINIB HYDROCHLORIDE")
+for (ecspid in c("induction2_300", "induction3_500", "quizartinib1", "consoli1_800", "consoli1_1000", "consoli1_1200", "consoli2_1400")) {
+  tmp_ec <- ec_quizartinib %>% filter(ECSPID == ecspid & ECOCCUR %in% c("Y", "N"))
+  label <- str_c("EC(", ecspid, "/QUIZARTINIB)")
+  tmp_ec %>% check_not_empty("レコード有無チェック", domain_name = label)
+  tmp_ec %>% check_required_vars(c("ECSTDTC", "ECENDTC"), domain_name = label)
+}
+tmp_ec <- ec_quizartinib %>%
+  filter(ECSPID == "maint1") %>%
+  group_by(USUBJID) %>%
+  mutate(is_first_block = as.numeric(ECSEQ) == min(as.numeric(ECSEQ))) %>%
+  ungroup()
+tmp_ec %>% check_not_empty("レコード有無チェック", domain_name = "EC(maint1/QUIZARTINIB)")
+tmp_ec %>% filter(is_first_block) %>% check_required_vars("ECSTDTC", domain_name = "EC(maint1/QUIZARTINIB/1ブロック目)")
+tmp_ec %>% filter(!is_first_block & ECOCCUR == "Y") %>% check_required_vars("ECSTDTC", domain_name = "EC(maint1/QUIZARTINIB/2ブロック目/ECOCCUR==Y)")
+tmp_ec %>% check_blank_vars("ECENDTC", domain_name = "EC(maint1/QUIZARTINIB)")
 
 tmp_ec <- ec %>% filter(ECSPID == "induction3_500" & ECOCCUR == "")
 tmp_ec %>% check_required_vars(c("ECTRT", "ECSTDTC"), domain_name = "EC")
@@ -521,21 +525,20 @@ check_fa_panel(fa, "gvhd1", "GRADE", "Acute Graft Versus Host Disease", "_1", fi
 check_fa_panel(fa, "gvhd2", "SEVERITY", "Chronic Graft Versus Host Disease", "_8", fixed_value_checks_csv_path, orres_values = severity_values)
 
 # ae1〜ae3・sae_report1〜4: AE報告に連動する動的なQHCAUSALブロック。FAOBJは実際に報告されたAE名が
-# そのまま入るため固定パネルではなく、該当AE報告が無い行はFAOBJ/FAORRESとも空欄になる
+# そのまま入るため固定パネルではない。該当AE報告が無い(FAOBJ/FAORRESとも空欄の)行は出力されないため(#50)、
+# 出力された行はFAOBJ/FAORRESとも必須
 fa_ae_linked_faspid <- c("ae1", "ae2", "ae3", "sae_report1", "sae_report2", "sae_report3", "sae_report4")
 for (faspid in fa_ae_linked_faspid) {
   label <- str_c("FA(", faspid, ")")
   tmp_fa <- fa %>% filter(FASPID == faspid)
-  tmp_fa_reported <- tmp_fa %>% filter(FAOBJ != "")
-  tmp_fa_reported %>% check_required_vars("FAORRES", domain_name = label)
-  tmp_fa_reported %>% check_values_subset_of("FAORRES", qhcausal_values, domain_name = label)
-  tmp_fa %>% filter(FAOBJ == "") %>% check_blank_vars("FAORRES", domain_name = label)
+  tmp_fa %>% check_required_vars(c("FAOBJ", "FAORRES"), domain_name = label)
+  tmp_fa %>% check_values_subset_of("FAORRES", qhcausal_values, domain_name = label)
 }
 
 #IE
 # IETESTCD(field9等、is_invisible)ごとにIETEST/IECAT/IEORRES(field10/11/12相当)が固定値と
 # 一致することと、IEORRESが入っている行だけIEDTC(確認日)が必須(入っていない行は空欄)であることを
-# 確認する(test2のvalidate_test2_shared.R記載のrun_ie_testcd_checksと同じ考え方)
+# 確認する(lib/test2_checks.R記載のrun_ie_testcd_checksと同じ考え方)
 run_ie_testcd_checks <- function(ie, ietestcd, suffix, fixed_value_checks_csv_path) {
   target_ie <- c("IETEST", "IECAT", "IEORRES")
   tmp_ie <- ie %>% filter(IETESTCD == ietestcd)
@@ -1005,3 +1008,41 @@ for (sheet in edc_spec_json$sheets) {
   }
   cat(ec_label, ": 前レコード投与終了日チェック: OK(ECSTDTCが1つ前のレコードのECENDTC以降であることを確認、", nrow(tmp_ec), "件)\n", sep = "")
 }
+
+# MH(screening_100)のMedDRA階層
+# 原疾患(ラジオボタン、MHPRESPが空欄)の行はMedDRA入力ではないため、MedDRA階層の各変数が空欄であること。
+# 初発診断(MedDRA入力、MHPRESP=Y)の行は、MedDRA階層の各変数が必須であること
+mh_meddra_vars <- c(
+  "MHLLT", "MHLLTCD", "MHDECOD", "MHPTCD", "MHHLT", "MHHLTCD", "MHHLGT", "MHHLGTCD",
+  "MHBODSYS", "MHBDSYCD", "MHSOC", "MHSOCCD"
+)
+tmp_mh_radio <- mh %>% filter(MHSPID == "screening_100" & MHPRESP == "")
+tmp_mh_radio %>% check_not_empty("レコード有無チェック", domain_name = "MH(screening_100/原疾患)")
+tmp_mh_radio %>% check_blank_vars(mh_meddra_vars, domain_name = "MH(screening_100/原疾患)")
+tmp_mh_meddra <- mh %>% filter(MHSPID == "screening_100" & MHPRESP == "Y")
+tmp_mh_meddra %>% check_not_empty("レコード有無チェック", domain_name = "MH(screening_100/初発診断)")
+tmp_mh_meddra %>% check_required_vars(mh_meddra_vars, domain_name = "MH(screening_100/初発診断)")
+
+# MedDRAのコーディング列(LLT〜SOC)を持つドメインごとに、MedDRAコードが入っているレコードを無作為に1件選び、
+# TERM〜SOCの各変数がMedDRA辞書(元データの.asc)から引いた値と一致することを確認する
+c(list(AE = ae), other_domains) %>% check_meddra_hierarchy_random(meddra_version = "29.1")
+
+# CMDECODが、CMTRTの入力欄の種類(drug型の固定コード・自由入力、ラジオボタン等)に応じて
+# 一般名が入っている、または空欄であることを確認する
+cm %>% check_cmdecod_by_field_type(json_path, who_drug_version = "2026 Sep 1")
+
+# 各ドメインの--SEQが、ドメイン全体で1から行数までの通し番号になっていることを確認する
+c(list(AE = ae, DS = ds), other_domains) %>% check_seq_sequential()
+
+# ae・sae_reportシートのFA(AE報告に連動するQHCAUSALブロック)は、入力項目(FAOBJ/FAORRES)が
+# 全て空欄の行(固定値のFATESTCD/FATESTだけが入った行)を出力しないことを確認する(#50)
+tmp_fa_ae_linked <- fa %>% filter(str_detect(FASPID, "^(ae|sae_report)[0-9]+$"))
+tmp_fa_ae_linked %>% check_not_empty("レコード有無チェック", domain_name = "FA(ae/sae_report)")
+tmp_fa_ae_linked_blank <- tmp_fa_ae_linked %>% filter(FAOBJ == "" & FAORRES == "")
+if (nrow(tmp_fa_ae_linked_blank) > 0) {
+  stop(str_c(
+    "FA(ae/sae_report): FAOBJ・FAORRESが両方空欄の行があります(", nrow(tmp_fa_ae_linked_blank), "件、FASPID: ",
+    paste(unique(tmp_fa_ae_linked_blank[["FASPID"]]), collapse = ", "), ")"
+  ))
+}
+cat("FA(ae/sae_report): 空欄行チェック: OK(FAOBJ・FAORRESが両方空欄の行が無いことを確認、", nrow(tmp_fa_ae_linked), "件)\n", sep = "")

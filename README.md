@@ -7,7 +7,7 @@ EDC仕様JSON(.json)から、統計解析プログラムの開発・検証用に
 - `FORGE ver1.4.html` — ダミーデータ生成ツールの起動ファイル(これをブラウザで開く)
 - `web_tool/` — 上記ツールの実装本体(js)
 - `dictionary_data/` — MedDRA/WHO Drugの辞書データ(変換済みJSファイル)の置き場
-- `r_version/` — 生成ロジックのR版実装 + 生成データの検証(バリデーション)スクリプト
+- `validation/` — 生成データの検証(バリデーション)スクリプト(R)
 - `scripts/` — Web版の生成を自動化するスクリプト・回帰テスト(Playwright)
 
 各フォルダの詳細は「開発者向け」の「ディレクトリ構成」を参照。
@@ -33,7 +33,6 @@ EDC仕様JSON(.json)から、統計解析プログラムの開発・検証用に
 - 条件(presence_conditions等)があまりにも厳しい場合、選択肢の一部が生成されないことがある
 - 症例数(被験者数)が少ないと、乱数によるサンプリングの都合上、選択肢の一部が生成されないことがある
 - IEドメインが存在する場合、現在のJSON仕様ではほぼ全被験者分生成される。必要に応じて生成後に手動で削除する等の対応をしてください
-- DSドメインでDSTERM="RANDOMIZED"(無作為化のマイルストーン行)の場合、DSSTDTCは意図的に空欄にしている(単発イベントのためDSDTCのみ設定し、期間を表すDSSTDTCは使わない)
 
 ## 開発者向け
 
@@ -65,33 +64,20 @@ dictionary_data/
 ├── meddra/                         # 変換済みMedDRAデータ(gitignore対象、フォルダのみ管理)
 └── who_drug/                       # 変換済みWHO Drug/IDFデータ(gitignore対象、フォルダのみ管理)
 
-r_version/
-├── constant.R                      # 定数(外部辞書のパス等)
-├── resolve_os_path.R               # 実行環境(Mac/Windows)に応じたパスの切り替え
-├── user_input.R                    # 登録予定被験者数・登録開始日
-├── load_edc_spec.R                 # EDC仕様JSONの読み込み〜各ドメイン生成までを一括実行
-├── generate_random_date.R          # 日付項目の乱数生成
-├── generate_brthdtc.R              # 年齢制約からBRTHDTC(生年月日)の許容範囲を算出
-├── build_domain_common.R           # ドメイン生成の共通処理
-├── build_dm_domain.R / build_ae_domain.R / build_ds_domain.R  # DM/AE/DSドメイン生成
-├── build_cdisc_variable_values.R   # cdisc_variable_values組み立て
-├── build_validator_table.R         # field_itemsのvalidatorsを縦持ちtibble化
-├── build_generation_constraints.R  # 生成制約テーブル一式の組み立て
-├── build_field_reference_table.R   # Reference型フィールドの参照関係テーブル
-├── build_meddra_soc_pt_llt.R       # MedDRA階層(SOC〜LLT)の結合
-├── read_who_drug_idf.R             # WHO Drug/IDFテーブルの読み込み・結合
-├── lb_reference_ranges.R / tr_orres_values.R / vs_orres_values.R / fa_orres_values.R
-│                                   # LB/TR/VS/FAのORRESを数値バリデーションに沿った値に置き換え
-├── test_config.R.sample            # test_config.Rのひな形(要コピー、詳細は後述「Rでのテスト」参照)
-└── tools/
-    ├── validate_common.R           # バリデーション共通関数・run_full_validation
-    ├── validate_dm.R / validate_ae.R / validate_ds.R / validate_other_domains.R
-    │                               # ドメインごとの検証関数
-    ├── validate_test1_shared.R / validate_test2_shared.R
-    │                               # test1/test2で共通の検証処理
-    ├── validate_datasets_test3_fa.R  # test3のFA特別チェック(test3_webからsource)
-    └── validate_datasets_test1_web.R / test2_web.R / test3_web.R / test4_web.R / test5_web.R / test6_web.R
-                                    # Webツール生成CSVを検証するテスト本体
+validation/
+├── validation.Rproj                # RStudioプロジェクト(here()の起点。git管理外のため各自のRStudioで作成)
+├── config.R                        # 共通設定(Mac/Windowsのパス切り替え・Box同期フォルダのルート・WHO Drug/IDF辞書)
+├── lib/
+│   ├── validate_common.R           # バリデーション共通関数・run_full_validation
+│   ├── validate_dm.R / validate_ae.R / validate_ds.R / validate_other_domains.R
+│   │                               # ドメインごとの検証関数
+│   ├── build_cdisc_variable_values.R  # EDC仕様JSONからcdisc_variable_values(選択肢・field_type定義)を組み立て
+│   ├── read_who_drug_idf.R         # WHO Drug/IDFテーブルの読み込み・結合
+│   └── test1_checks.R / test2_checks.R / test3_fa_checks.R
+│                                   # 特定のテスト専用のチェック処理(test1/test2/test3から呼ぶ)
+└── tests/
+    ├── test1.R 〜 test8.R          # Webツール生成CSVを検証するテスト本体(これを実行する)
+    └── dictionary_check.R          # 変換済み辞書(dictionary_data)を元データと突き合わせるテスト
 
 scripts/
 ├── generate_dummy_data.js          # Web版生成の自動化(Playwright)
@@ -113,19 +99,27 @@ package.json                        # scripts/の依存パッケージ(Playwrigh
 
 生成データの検証は以下のファイルを実行する:
 
-- `r_version/tools/validate_datasets_test1_web.R`
-- `r_version/tools/validate_datasets_test2_web.R`
-- `r_version/tools/validate_datasets_test3_web.R`
-- `r_version/tools/validate_datasets_test4_web.R`
-- `r_version/tools/validate_datasets_test5_web.R`
-- `r_version/tools/validate_datasets_test6_web.R`
+- `validation/tests/test1.R`
+- `validation/tests/test2.R`
+- `validation/tests/test3.R`
+- `validation/tests/test4.R`
+- `validation/tests/test5.R`
+- `validation/tests/test6.R`
+- `validation/tests/test7.R`
+- `validation/tests/test8.R`
+
+変換済み辞書(`dictionary_data/meddra/<version>.js`・`who_drug/<version>.js`)の検証は以下のファイルを実行する。
+辞書を作り直したとき(バージョンの追加・変換処理の修正時)に実行し、`dictionary_data/versions.js` に登録されている全バージョンを、
+Boxの元データ(`config.R` の `external_dict_dir` 配下のMedDRA .asc・WHO Drug/IDF)と突き合わせる:
+
+- `validation/tests/dictionary_check.R`
 
 ##### セットアップ
 
-1. `r_version/test_config.R.sample` を `r_version/test_config.R` としてコピー(gitignore対象、各自のローカルパスを書く)
-2. `json_path`(EDC仕様JSON)・`other_domains_web_csv_dir`(Webツールの「ZIPで一括ダウンロード」展開先)を自分の環境のパスに書き換える
-3. 上記ファイルそれぞれの冒頭にある `json_path` / `fixed_value_checks_csv_path` も、テストごとに固定値なので必要に応じて書き換える
-4. 対象ファイルを先頭から実行する
+1. Webツールの「ZIPで一括ダウンロード」で得た `dummy_data.zip` を、ダウンロードフォルダの `dummy_data` に展開する
+   (検証スクリプトは `fs::path_home("Downloads", "dummy_data")` から読み込む)
+2. 上記ファイルそれぞれの冒頭にある `json_path` / `fixed_value_checks_csv_path` は、テストごとに固定値なので必要に応じて書き換える
+3. 対象ファイルを先頭から実行する
 
 #### Web版生成の自動化(Playwright)
 
@@ -145,7 +139,7 @@ npx playwright install chromium
 node scripts/generate_dummy_data.js <jsonPath> <outputDir>
 ```
 
-`outputDir` に `r_version/test_config.R` の `other_domains_web_csv_dir` と同じフォルダを指定すれば、
+`outputDir` にダウンロードフォルダの `dummy_data`(例: `~/Downloads/dummy_data`)を指定すれば、
 そのままRの検証スクリプト(前述「Rでのテスト」)から読み込める。
 
 実行内容(各ステップの確認結果・展開したファイル一覧と行数)は
@@ -184,6 +178,10 @@ powershell -ExecutionPolicy Bypass -File .\scripts\deploy_to_production.ps1
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\scripts\deploy_to_production.ps1 -NoConfirm
 ```
+
+#### リリーステスト手順
+
+masterへのマージ後、本番フォルダへデプロイするまでの手順は [docs/release_procedure.md](docs/release_procedure.md) を参照。
 
 ## ライセンス
 

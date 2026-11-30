@@ -13,16 +13,22 @@ build_who_drug_idf <- function(who_drug_idf_parent_dir, who_drug_idf_version_fol
     return(build_who_drug_idf_from_js(who_drug_idf_version_folder))
   }
 
+  # WHODDのヘッダー無しファイルは、2025年版まではタブ区切り、2026年版からはカンマ区切り
+  # (カンマを含む値はダブルクォート囲み)のため、1行目にタブが含まれているかで読み方を切り替える
+  read_whodd_delimited <- function(path, ...) {
+    if (str_detect(read_lines(path, n_max = 1), "\t")) read_tsv(path, ...) else read_csv(path, ...)
+  }
+
   # WHODD: DDDRCODE(WHO Drug Dictionary側の薬剤コード)とIDFCODE(IDF側のコード)の対応表。
-  # タブ区切り・ヘッダー無し。5列目(note)は"WHO Global"などの注記で、無い行もある
-  id_mapping <- read_tsv(
+  # ヘッダー無し。5列目(note)は"WHO Global"などの注記で、無い行もある
+  id_mapping <- read_whodd_delimited(
     file.path(whodd_dir, "IDMapping.csv"),
     col_names = c("ddd_label", "ddd_code", "idf_label", "idf_code", "note"),
     col_types = cols(.default = "c")
   )
 
-  # WHODD: DDDRCODEごとの一般名(英語)。タブ区切り・ヘッダー無し
-  whodd_generic_names <- read_tsv(
+  # WHODD: DDDRCODEごとの一般名(英語)。ヘッダー無し
+  whodd_generic_names <- read_whodd_delimited(
     file.path(whodd_dir, "WHODDsGenericNames.csv"),
     col_names = c("ddd_code", "generic_name_en"),
     col_types = cols(.default = "c")
