@@ -1005,3 +1005,80 @@ cat("DD: 空欄パターン一致チェック: OK\n")
 
 # 各ドメインの--SEQが、ドメイン全体で1から行数までの通し番号になっていることを確認する
 c(list(AE = ae, DS = ds), other_domains) %>% check_seq_sequential()
+
+# AE
+# 実データ(rawdata)のAE。生成データ(ae)との比較用
+raw_ae <- read_csv(
+  file.path(box_root, "Datacenter/Users/ohtsuka/2026/stat-forge-test/test8/rawdata/AE.csv"),
+  col_types = cols(.default = "c"), na = character(0)
+)
+# aeとraw_aeの列名が(並び順を問わず)一致することを確認する
+only_in_ae <- setdiff(names(ae), names(raw_ae))
+only_in_raw_ae <- setdiff(names(raw_ae), names(ae))
+if (length(only_in_ae) > 0 || length(only_in_raw_ae) > 0) {
+  stop(str_c(
+    "AE: 列名一致チェック: NG(生成データのみ: ", if (length(only_in_ae) > 0) paste(only_in_ae, collapse = ", ") else "(なし)",
+    " / 実データのみ: ", if (length(only_in_raw_ae) > 0) paste(only_in_raw_ae, collapse = ", ") else "(なし)", ")"
+  ))
+}
+cat("AE: 列名一致チェック: OK(", length(names(ae)), "列が並び順を除いて一致)\n", sep = "")
+
+# AE(重篤な有害事象報告)
+summarise_ae_value_pattern_sae <- function(data) {
+  data %>%
+    filter(str_detect(AESPID, "^sae_report")) %>%
+    pivot_longer(everything(), names_to = "variable", values_to = "value") %>%
+    group_by(variable) %>%
+    summarise(
+      pattern = case_when(all(value == "") ~ "全空欄", any(value == "") ~ "一部空欄", TRUE ~ "値あり"),
+      n_values = n_distinct(value[value != ""]),
+      values = paste(head(unique(value[value != ""]), 4), collapse = " | "),
+      .groups = "drop"
+    )
+}
+ae_value_pattern_sae <- full_join(
+  summarise_ae_value_pattern_sae(ae), summarise_ae_value_pattern_sae(raw_ae),
+  by = "variable", suffix = c("_生成", "_実")
+) %>%
+  mutate(variable = factor(variable, levels = names(raw_ae))) %>%
+  arrange(variable)
+ae_value_pattern_sae %>%
+  mutate(
+    text_生成 = case_when(
+      is.na(pattern_生成) ~ "(データなし)",
+      pattern_生成 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_生成, "(", n_values_生成, "種: ", values_生成, ")")
+    ),
+    text_実 = case_when(
+      is.na(pattern_実) ~ "(データなし)",
+      pattern_実 == "全空欄" ~ "全空欄",
+      TRUE ~ str_c(pattern_実, "(", n_values_実, "種: ", values_実, ")")
+    )
+  ) %>%
+  with(cat(str_c("AE(sae_report) ", variable, "\n  生成: ", text_生成, "\n  実  : ", text_実, "\n"), sep = ""))
+
+# 重篤な有害事象報告のレコードについて、各列が全空欄かどうかが生成データと実データで一致することを確認する
+ae_blank_pattern_ng_sae <- ae_value_pattern_sae %>%
+  filter(!is.na(pattern_生成) & !is.na(pattern_実)) %>%
+  filter((pattern_生成 == "全空欄") != (pattern_実 == "全空欄"))
+if (nrow(ae_blank_pattern_ng_sae) > 0) {
+  stop(str_c(
+    "AE(sae_report): 空欄パターン一致チェック: NG(",
+    paste(str_c(ae_blank_pattern_ng_sae$variable, ": 生成=", ae_blank_pattern_ng_sae$pattern_生成, "・実=", ae_blank_pattern_ng_sae$pattern_実), collapse = ", "),
+    ")"
+  ))
+}
+cat("AE(sae_report): 空欄パターン一致チェック: OK\n")
+
+# FA(有害事象報告に連動するブロック)
+# 有害事象報告(重篤・非重篤)のシートのFAは、AE報告に連動するQHCAUSALブロック。FAOBJ/FAORRESが全て空欄の行は
+# 出力されないため(#50)、出力された行はFAOBJ/FAORRESとも必須
+tmp_fa_ae_linked <- fa %>% filter(str_detect(FASPID, "^(ae|sae_report)[0-9]+$"))
+tmp_fa_ae_linked %>% check_not_empty("レコード有無チェック", domain_name = "FA(ae/sae_report)")
+tmp_fa_ae_linked %>% check_required_vars(c("FAOBJ", "FAORRES"), domain_name = "FA(ae/sae_report)")
+# FAORRESの選択肢はfixed_value_checks_csv_pathのFAORRES_2(QHCAUSAL)の行から取る
+tmp_fa_ae_linked %>%
+  rename(FAORRES_2 = FAORRES) %>%
+  run_value_equals_checks_from_csv("FA", "FAORRES_2", fixed_value_checks_csv_path, extra_label = "ae/sae_report")
+tmp_fa_ae_linked %>% check_values_subset_of("FATESTCD", "QHCAUSAL", domain_name = "FA(ae/sae_report)")
+
