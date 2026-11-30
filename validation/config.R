@@ -13,11 +13,8 @@ box_root <- resolve_os_path(
   fs::path_home("Box")
 )
 
-# WHO Drug/IDF辞書(test2のCMのチェックで使う)
-external_dict_dir <- resolve_os_path(
-  file.path(box_root, "Stat/Tools/WHO-DD_IDF_MedDRA"),
-  file.path(box_root, "Stat/Tools/FORGE/dictionary_data")
-)
+# MedDRA・WHO Drug/IDF辞書の元データ(MedDRA階層チェック・test2のCMのチェックで使う)
+external_dict_dir <- file.path(box_root, "Stat/Tools/WHO-DD_IDF_MedDRA")
 who_drug_idf_parent_dir <- file.path(external_dict_dir, "WHO-DD_IDF")
 # Web版が使うWHO Drug/IDFの変換済み.js置き場。
 # who_drug_idf_parent_dir配下に生データ(WHODD/IDF)が無い場合のフォールバックとして使う
