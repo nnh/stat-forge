@@ -525,15 +525,14 @@ check_fa_panel(fa, "gvhd1", "GRADE", "Acute Graft Versus Host Disease", "_1", fi
 check_fa_panel(fa, "gvhd2", "SEVERITY", "Chronic Graft Versus Host Disease", "_8", fixed_value_checks_csv_path, orres_values = severity_values)
 
 # ae1〜ae3・sae_report1〜4: AE報告に連動する動的なQHCAUSALブロック。FAOBJは実際に報告されたAE名が
-# そのまま入るため固定パネルではなく、該当AE報告が無い行はFAOBJ/FAORRESとも空欄になる
+# そのまま入るため固定パネルではない。該当AE報告が無い(FAOBJ/FAORRESとも空欄の)行は出力されないため(#50)、
+# 出力された行はFAOBJ/FAORRESとも必須
 fa_ae_linked_faspid <- c("ae1", "ae2", "ae3", "sae_report1", "sae_report2", "sae_report3", "sae_report4")
 for (faspid in fa_ae_linked_faspid) {
   label <- str_c("FA(", faspid, ")")
   tmp_fa <- fa %>% filter(FASPID == faspid)
-  tmp_fa_reported <- tmp_fa %>% filter(FAOBJ != "")
-  tmp_fa_reported %>% check_required_vars("FAORRES", domain_name = label)
-  tmp_fa_reported %>% check_values_subset_of("FAORRES", qhcausal_values, domain_name = label)
-  tmp_fa %>% filter(FAOBJ == "") %>% check_blank_vars("FAORRES", domain_name = label)
+  tmp_fa %>% check_required_vars(c("FAOBJ", "FAORRES"), domain_name = label)
+  tmp_fa %>% check_values_subset_of("FAORRES", qhcausal_values, domain_name = label)
 }
 
 #IE
@@ -1034,3 +1033,16 @@ cm %>% check_cmdecod_by_field_type(json_path, who_drug_version = "2026 Sep 1")
 
 # 各ドメインの--SEQが、ドメイン全体で1から行数までの通し番号になっていることを確認する
 c(list(AE = ae, DS = ds), other_domains) %>% check_seq_sequential()
+
+# ae・sae_reportシートのFA(AE報告に連動するQHCAUSALブロック)は、入力項目(FAOBJ/FAORRES)が
+# 全て空欄の行(固定値のFATESTCD/FATESTだけが入った行)を出力しないことを確認する(#50)
+tmp_fa_ae_linked <- fa %>% filter(str_detect(FASPID, "^(ae|sae_report)[0-9]+$"))
+tmp_fa_ae_linked %>% check_not_empty("レコード有無チェック", domain_name = "FA(ae/sae_report)")
+tmp_fa_ae_linked_blank <- tmp_fa_ae_linked %>% filter(FAOBJ == "" & FAORRES == "")
+if (nrow(tmp_fa_ae_linked_blank) > 0) {
+  stop(str_c(
+    "FA(ae/sae_report): FAOBJ・FAORRESが両方空欄の行があります(", nrow(tmp_fa_ae_linked_blank), "件、FASPID: ",
+    paste(unique(tmp_fa_ae_linked_blank[["FASPID"]]), collapse = ", "), ")"
+  ))
+}
+cat("FA(ae/sae_report): 空欄行チェック: OK(FAOBJ・FAORRESが両方空欄の行が無いことを確認、", nrow(tmp_fa_ae_linked), "件)\n", sep = "")
