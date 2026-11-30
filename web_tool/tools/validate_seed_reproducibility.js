@@ -129,6 +129,7 @@ function generateAndWriteCsvs(edcSpec, seedValue, outDir) {
     const ddGatedVars = [...new Set(presenceConditions.filter((pc) => pc.cdisc_variable in (otherDomains.DD[0] || {})).map((pc) => pc.cdisc_variable))];
     otherDomains.DD = dropEmptyDomainRows(otherDomains.DD, ddGatedVars);
   }
+  dropEmptyLinkedRows(aeLinkedDomains, presenceConditions);
   mergeLinkedDomains(otherDomains, aeLinkedDomains);
   Object.keys(otherDomains).forEach((prefix) => {
     otherDomains[prefix] = sortBySeq(otherDomains[prefix], prefix);

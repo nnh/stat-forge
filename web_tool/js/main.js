@@ -508,6 +508,7 @@ document.getElementById("generate-btn").addEventListener("click", async () => {
     otherDomains.DD = dropEmptyDomainRows(otherDomains.DD, ddGatedVars);
   }
   // AE報告と同じ行として生成したリンク先ブロック(例: FA)を、対応するドメインにマージする
+  dropEmptyLinkedRows(aeLinkedDomains, presenceConditions);
   mergeLinkedDomains(otherDomains, aeLinkedDomains);
   // *DOSE項目を、TRT(例: CMTRT/PRTRT)ごとの数値バリデーション(min/max)に基づいたそれらしい
   // 数値に置き換える(*TRT列を持たないドメインやTRTごとの範囲が未定義の場合は無処理)

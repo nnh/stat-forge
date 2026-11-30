@@ -1963,6 +1963,23 @@ function excludeAeLinkedPrefixes(cdiscVariableValues, aeLinkedDomains) {
   return cdiscVariableValues.filter((r) => !excludedPairs.has(`${r.prefix}|${r.alias_name}`));
 }
 
+// AE報告と同じ行として生成したリンク先ブロック(例: FA)のうち、presence_conditionsで条件付けされている列
+// (例: FAOBJ/FAORRES)が全て空の行を除外する。FATESTCD/FATESTのような固定値の列は常に埋まっているため
+// 判定に含めない。prefixSTAT(例: FASTAT)が"NOT DONE"の行は残す
+function dropEmptyLinkedRows(aeLinkedDomains, presenceConditions) {
+  Object.keys(aeLinkedDomains || {}).forEach((prefix) => {
+    const rows = aeLinkedDomains[prefix];
+    const columns = new Set(rows.flatMap((r) => Object.keys(r)));
+    const gatedVars = [...new Set((presenceConditions || []).map((pc) => pc.cdisc_variable))].filter((v) => columns.has(v));
+    if (gatedVars.length === 0) return;
+    const statVar = `${prefix}STAT`;
+    aeLinkedDomains[prefix] = rows.filter(
+      (row) => row[statVar] === "NOT DONE" || gatedVars.some((v) => row[v] != null && row[v] !== "")
+    );
+  });
+  return aeLinkedDomains;
+}
+
 // AE報告と同じ行として生成したリンク先ブロック(例: FA)を、対応するother_domainsにマージする
 // (Rのmerge_linked_domains()に対応)
 function mergeLinkedDomains(otherDomains, aeLinkedDomains) {
